@@ -20,9 +20,18 @@ Double-click **Start.cmd**. It uses the local .venv if available, otherwise the 
 ## Make a Short
 
 - **Whole clips** — Choose one or more MP4s and click **Create Short**. Recordings over three minutes go to Review.
+- **Preview & trim…** — Open the timeline for one MP4 and use the steps below.
 - **Trim one clip** — Choose one recording. Enter start and absolute end times, such as 00:08 and 00:18 for ten seconds. The selection must be within the recording and at most 180 seconds. Trimmed audio is re-encoded to AAC. Whole clips retain AAC without re-encoding when possible.
 - **Start watch** — Choose one game folder. New or changed MP4s directly inside it are queued after 15 seconds of stable size and modification time. Existing files and subfolders are skipped. **Stop watch** allows queued conversions to finish.
 - **Conversion queue** — Select a Ready row to play it or open the Shorts folder. Edit its title and description and click **Save draft** before changing rows. **Reload template** restores suggestions. The draft uses the folder name, filename timestamp and selection. Check the time before sharing.
+
+## Pick a range visually
+
+1. Click **Choose MP4s…**, select one recording, then click **Preview & trim…**. The preview shows the source before branding. Sound starts off. The Sound checkbox appears when ffplay is on PATH.
+2. Click the timeline to seek. Drag the green **START** and yellow **END** handles, or pause and press **I** and **O** to set the boundaries at the playhead. Use **Space** to play or pause and the arrow keys to move 0.1 seconds.
+3. Use **Zoom in** near the playhead for fine adjustments. **Fit timeline** shows the whole recording again. **Reset** selects the first three minutes or the entire recording if shorter.
+4. Check both boundaries and the length. The editor limits ranges to 180 seconds and can move the opposite marker to stay within that limit. **Play range** previews just the selection.
+5. Click **Use selection** to fill the main trim fields, then **Create Short** to render. **Cancel** leaves the existing times unchanged. The preview runs at 20 fps and does not set the export frame rate.
 
 ## Progress and local cleanup
 

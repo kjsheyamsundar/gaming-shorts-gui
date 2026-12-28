@@ -34,6 +34,27 @@ def select(paths):
         try: label.set(label.get()+f"   /   {float(probe(files[0])['format']['duration']):.3f} s")
         except Exception as e: warn(e)
 
+def preview_clip():
+    from preview import Preview
+    if len(files)!=1:
+        chosen=filedialog.askopenfilename(title='Preview one recording',filetypes=[('MP4 recordings','*.mp4')])
+        if not chosen:return
+        select([chosen])
+        trim.set(False)
+        mode()
+    span=None
+    if trim.get():
+        try:span=(millis(start.get()),millis(end.get()))
+        except ValueError:pass
+    def apply_range(a,b):
+        trim.set(True)
+        start.set(a)
+        end.set(b)
+        mode()
+        status.set('Range selected. Click Create Short to convert.')
+    try:return Preview(root,files[0],span,apply_range)
+    except Exception as e:warn(e)
+
 def enqueue():
     try:
         if not files: raise ValueError('Choose an MP4 recording first.')
@@ -236,6 +257,7 @@ ttk.Button(head,textvariable=yt.caption,command=yt.setup).pack(side='right',padx
 button(head,'Upload selected…',yt.manual,side='right')
 f=bar()
 button(f,'Choose MP4s…',choose)
+button(f,'Preview & trim…',preview_clip)
 button(f,'Create Short',enqueue,True,'right')
 ttk.Label(f,textvariable=label).pack(side='left',padx=10)
 f=bar()
