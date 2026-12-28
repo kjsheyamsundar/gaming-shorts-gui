@@ -45,7 +45,8 @@ class Limit:
                 and p.parent==self.folder and p.suffix.lower()=='.mp4'
                 and p.resolve()==p and p.is_file() and not p.is_symlink())
 
-def upload(root,session,row,title,body,privacy):
+def upload(root,session,row,title,body,privacy,report=lambda *args:None):
+    report('Checking upload')
     from googleapiclient.http import MediaIoBaseUpload
     validate_text(title,body,privacy)
     api,channel,_=session
@@ -56,7 +57,7 @@ def upload(root,session,row,title,body,privacy):
         checksum=hashlib.file_digest(stream,'sha256').hexdigest()
         stream.seek(0)
         if checksum!=row['rendered']: raise ValueError('Changed file')
-        media=MediaIoBaseUpload(stream,mimetype='video/mp4',resumable=True,chunksize=8388608)
+        media=MediaIoBaseUpload(stream,mimetype='video/mp4',resumable=True,chunksize=2097152)
         with conn:
             conn.execute('CREATE TABLE IF NOT EXISTS sends(rendered TEXT PRIMARY KEY,clip TEXT UNIQUE)')
             changed=conn.execute("""UPDATE clips SET state='Uploading', target=?,detail='Verify in Studio if interrupted'
@@ -68,7 +69,12 @@ def upload(root,session,row,title,body,privacy):
             req=api.videos().insert(part='snippet,status',notifySubscribers=False,
                 body={'snippet':{'title':title,'description':body},'status':{'privacyStatus':privacy}},
                 media_body=media)
-            result=req.execute(num_retries=0)
+            result=None
+            report('Uploading',0)
+            while result is None:
+                progress,result=req.next_chunk(num_retries=0)
+                if progress is not None:
+                    report('Uploading',min(99,int(progress.progress()*100)))
             detail=result['id']+' • '+result.get('status',{}).get('privacyStatus','verify privacy in Studio')
             with conn:
                 conn.execute("UPDATE clips SET state='Uploaded',detail=? WHERE digest=?",(detail,row['digest']))

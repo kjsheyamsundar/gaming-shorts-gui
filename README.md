@@ -24,6 +24,14 @@ Double-click **Start.cmd**. It uses the local .venv if available, otherwise the 
 - **Start watch** — Choose one game folder. New or changed MP4s directly inside it are queued after 15 seconds of stable size and modification time. Existing files and subfolders are skipped. **Stop watch** allows queued conversions to finish.
 - **Conversion queue** — Select a Ready row to play it or open the Shorts folder. Edit its title and description and click **Save draft** before changing rows. **Reload template** restores suggestions. The draft uses the folder name, filename timestamp and selection. Check the time before sharing.
 
+## Progress and local cleanup
+
+The conversion bar shows file checks, branding, FFmpeg encoding progress and output verification. The YouTube bar shows connection and upload progress. Upload percentages advance as chunks are acknowledged. Small uploads may finish in one step.
+
+**Recycle Short after upload** is enabled by default. Uncheck it before uploading to keep the generated MP4. This preference persists across restarts. It applies to both manual and automatic uploads from this GUI. It does not enable uploads.
+
+After the API returns a video ID, the app checks the generated file against its saved hash and sends it to the Windows Recycle Bin. This can happen before YouTube finishes processing. Keep your source recording until you verify playback. Failed or uncertain uploads, modified files, originals and previous uploads are left alone. Restore recycled clips in Windows if needed.
+
 Keep queue.sqlite locally. It remembers versions, saved drafts and upload attempts. Removing it loses duplicate protection. If branding has too little space, the clip goes to Review. Disable branding and select the clip again.
 
 ## Customize branding
@@ -43,7 +51,7 @@ Enable YouTube Data API v3 in your Google project and configure a desktop OAuth 
 
 **Upload selected** lets you review one Ready item, edit the text and choose private, unlisted or public. Private is the default. Type UPLOAD only to confirm.
 
-**Watch uploads** requires a connected channel and active local watch. Confirm the folder and template by typing PRIVATE. Up to three new MP4s can upload privately over 30 minutes without individual review. Click again to stop future uploads. An active transfer may finish. Check YouTube Studio for interrupted or uncertain transfers before taking further action.
+**Automatic uploads** starts OFF and requires a connected channel and active local watch. Confirm the folder and template by typing PRIVATE. Up to three new MP4s can upload privately over 30 minutes without individual review. Click again to stop future uploads. An active transfer may finish. Check YouTube Studio for interrupted or uncertain transfers before taking further action.
 
 ## Repository privacy
 

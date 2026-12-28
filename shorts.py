@@ -1,6 +1,6 @@
 import hashlib, json, os, sqlite3, subprocess, sys, time, uuid
 from pathlib import Path
-from contextlib import closing
+from collections import deque
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT/'Shorts'
@@ -58,7 +58,8 @@ def validate(span,duration):
         raise ValueError('Select at most 3 minutes.')
     return (end-start)/1000
 
-def convert(p,span=None):
+def convert(p,span=None,report=lambda *args:None):
+    report('Checking source')
     p=p.resolve()
     if p.suffix.lower()!='.mp4' or OUT.resolve() in p.parents:
         raise ValueError('Choose an original MP4 outside Shorts')
@@ -105,6 +106,7 @@ def convert(p,span=None):
             if band<540:
                 update(key,'Review','Insufficient space for branding. Disable branding for this clip.')
                 return
+            report('Preparing branding')
             draw(logo,layer,band)
             extra=['-i',str(layer)]
             graph=FILTER.replace('[v]','[base];[base][1:v]overlay=0:0:repeatlast=1,format=yuv420p[v]')
@@ -113,9 +115,21 @@ def convert(p,span=None):
                  '-c:v','libx264','-preset','veryfast','-crf','20','-threads','6',
                  '-c:a','copy' if not span and all(a['codec_name']=='aac' for a in audio(meta)) else 'aac',
                  *(['-b:a','192k','-t',str(seconds)] if span else []),'-movflags','+faststart',str(tmp)]
-        result=subprocess.run(command,creationflags=subprocess.CREATE_NO_WINDOW,stderr=subprocess.PIPE)
-        if result.returncode:
-            raise RuntimeError(result.stderr.decode(errors='replace')[-600:])
+        command[1:1]=['-nostats','-stats_period','0.25','-progress','pipe:1']
+        report('Encoding',0)
+        errors=deque(maxlen=8)
+        with subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW,
+                              stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              text=True,encoding='utf-8',errors='replace') as proc:
+            for line in proc.stdout:
+                field,sep,value=line.strip().partition('=')
+                if field=='out_time_us' and value.isdecimal():
+                    report('Encoding',min(99,int(int(value)/10000/seconds)))
+                elif not sep or 'error' in line.lower():
+                    errors.append(line.strip())
+            if proc.wait():
+                raise RuntimeError(' '.join(errors)[-600:] or 'FFmpeg failed')
+        report('Verifying output')
         check=probe(tmp)
         video=next(s for s in check['streams'] if s['codec_type']=='video')
         if (video['width'],video['height'])!=(1080,1920) or len(audio(check))!=len(audio(meta)) or abs(float(check['format']['duration'])-seconds)>.25 or stamp(p)!=before:

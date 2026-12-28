@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
+from queue import SimpleQueue, Empty
 from pathlib import Path
 import os, time, json
 from shorts import OUT, ROOT, db, convert, probe, millis, validate, stamp
@@ -53,13 +54,21 @@ def pump():
     if job and job.done():
         try:
             key=job.result()
-            status.set('Finished. Existing versions are skipped. See the queue for results.')
+            if key:
+                local_meter.report('Converted',100)
+                status.set('Conversion complete. See the queue for details.')
+            else:
+                local_meter.report('Skipped / review',0)
+                status.set('Already queued or flagged for review. See queue details.')
             yt.finished(key,ticket)
-        except Exception as e: status.set('Error • '+str(e)[:150])
+        except Exception as e:
+            local_meter.report('Failed',0)
+            status.set('Error • '+str(e)[:150])
         job=None
     if not job and waiting:
         p,span,ticket=waiting.popleft()
-        job=pool.submit(convert,p,span)
+        local_meter.report('Starting')
+        job=pool.submit(convert,p,span,local_meter.report)
         status.set('Processing   '+p.name)
     count.set(f'{len(waiting)} waiting')
     refresh()
@@ -80,6 +89,7 @@ def toggle():
         watch=None
         pending.clear()
         watcher.configure(text='Start watch')
+        if not job: local_meter.report('Watch stopped',0)
         foldertext.set('Stopped. Queued conversions will finish.')
         return
     chosen=filedialog.askdirectory(title='Watch new MP4s in one game folder')
@@ -89,6 +99,7 @@ def toggle():
         if folder.is_relative_to(OUT.resolve()): raise ValueError('Choose a source folder outside Shorts.')
         seen=snapshot(folder)
         watch=folder
+        if not job: local_meter.report('Watching',0)
         foldertext.set(str(folder))
         watcher.configure(text='Stop watch')
     except Exception as e: warn(e)
@@ -104,6 +115,12 @@ def scan():
             elif p in pending and time.monotonic()-pending[p]>=15:
                 waiting.append((p,None,yt.ticket(p)))
                 pending.pop(p)
+        if not job and not waiting:
+            if pending:
+                left=max(0,15-int(time.monotonic()-min(pending.values())))
+                local_meter.report(f'File check {left}s',int((15-left)*100/15))
+            else:
+                local_meter.report('Watching',0)
         seen=current
     except OSError as exc:
         toggle()
@@ -146,6 +163,8 @@ def save():
 
 def play():
     r=selected()
+    if r and 'Recycle Bin' in r['detail'] and not Path(r['output']).is_file():
+        return messagebox.showinfo('Uploaded','The generated Short was moved to the Windows Recycle Bin. Restore it there to play locally.')
     if not r or not Path(r['output']).is_file(): return warn('Choose a completed video.')
     os.startfile(r['output'])
 
@@ -167,7 +186,7 @@ def close():
 
 def tick():
     pump()
-    root.after(700,tick)
+    root.after(300,tick)
 
 def poll():
     scan()
@@ -175,7 +194,7 @@ def poll():
 
 root=tk.Tk()
 root.title('Sneaky Squid  •  GamingShorts')
-root.minsize(850,640)
+root.minsize(850,680)
 root.geometry('1000x720')
 root.configure(bg='#eef3f5')
 root.option_add('*Font','{Segoe UI} 10')
@@ -213,7 +232,7 @@ head.pack(fill='x',pady=(0,7))
 tk.Label(head,text='Sneaky Squid   /   GamingShorts',bg=navy,fg='white',font=('Segoe UI',16,'bold')).pack(side='left',padx=22,pady=10)
 yt=Panel(root,ROOT,db,lambda:(selected(),title.get(),body.get('1.0','end-1c')),lambda:watch,status.set)
 ttk.Button(head,textvariable=yt.caption,command=yt.setup).pack(side='right',padx=12)
-button(head,'Watch uploads',yt.arm,side='right')
+
 button(head,'Upload selected…',yt.manual,side='right')
 f=bar()
 button(f,'Choose MP4s…',choose)
@@ -235,9 +254,20 @@ for v in (start,end): v.trace_add('write',lambda *_:mode())
 mode()
 f=bar()
 watcher=button(f,'Start watch',toggle)
+auto_button=tk.Button(f,command=yt.arm,font=('Segoe UI',10,'bold'),relief='flat',
+                      cursor='hand2',padx=12,pady=5,highlightthickness=1)
+auto_button.pack(side='right',padx=3)
+def show_auto(*_):
+    active=yt.auto_on.get()
+    color=mint if active else '#d6e1e7'
+    auto_button.configure(text='Automatic uploads   '+('ON  •  Private' if active else 'OFF'),
+                          bg=color,activebackground=color,fg=navy,activeforeground=navy)
+yt.auto_on.trace_add('write',show_auto)
+show_auto()
 ttk.Label(f,textvariable=foldertext).pack(side='left',padx=10)
 f=bar()
 ttk.Label(f,text='Conversion queue',font=('Segoe UI',13,'bold')).pack(side='left')
+ttk.Checkbutton(f,text='Recycle Short after upload',variable=yt.recycle).pack(side='right',padx=6)
 button(f,'Open Shorts folder',lambda:os.startfile(OUT),side='right')
 button(f,'Play selected',play,side='right')
 ttk.Label(f,textvariable=count).pack(side='left',padx=12)
@@ -265,6 +295,41 @@ f=bar()
 button(f,'Save draft',save,True)
 button(f,'Reload template',lambda:show(reset=True))
 ttk.Label(f,text='Save changes before selecting another clip.').pack(side='left',padx=10)
+class Meter:
+    def __init__(self,parent,initial):
+        self.events=SimpleQueue()
+        self.busy=False
+        self.caption=ttk.Label(parent,width=24,text=initial)
+        self.caption.pack(side='left',padx=(8,2))
+        self.bar=ttk.Progressbar(parent,maximum=100,length=120,style='Task.Horizontal.TProgressbar')
+        self.bar.pack(side='left',fill='x',expand=True,padx=(0,8))
+        self.refresh()
+
+    def report(self,stage,value=None):
+        self.events.put((stage,value))
+
+    def refresh(self):
+        try:
+            while True:
+                stage,value=self.events.get_nowait()
+                if self.busy:
+                    self.bar.stop()
+                self.busy=value is None
+                self.caption.configure(text=stage if self.busy else f'{stage}  {value}%')
+                if self.busy:
+                    self.bar.configure(mode='indeterminate',value=0)
+                    self.bar.start(14)
+                else:
+                    self.bar.configure(mode='determinate',value=value)
+        except Empty:
+            pass
+        root.after(90,self.refresh)
+
+style.configure('Task.Horizontal.TProgressbar',background='#087974',troughcolor='#d5e2e6',thickness=12)
+progress_row=bar()
+local_meter=Meter(progress_row,'Conversion idle')
+online_meter=Meter(progress_row,'YouTube idle')
+yt.report=online_meter.report
 tk.Label(root,textvariable=status,bg=navy,fg='white',anchor='w',padx=20,pady=6).pack(fill='x',side='bottom')
 root.protocol('WM_DELETE_WINDOW',close)
 if __name__=='__main__':

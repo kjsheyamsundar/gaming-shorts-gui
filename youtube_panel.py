@@ -6,15 +6,34 @@ from concurrent.futures import ThreadPoolExecutor
 from publish import SCOPES, PRIVACY, Limit, validate_text, connect, upload
 from local_metadata import draft
 
+def send_and_cleanup(home,session,row,a,b,privacy,report,enabled):
+    detail=upload(home,session,row,a,b,privacy,report)
+    if enabled:
+        try:
+            from recycle_export import cleanup
+            report('Recycling export')
+            result=cleanup(home,row['digest'])
+        except Exception:
+            result='Check local file and Recycle Bin'
+        return detail+' | '+result
+    return detail
+
 class Panel:
     def __init__(self,root,home,db,current,watch,notify):
         self.root,self.home,self.db,self.current,self.watch,self.notify=root,home,db,current,watch,notify
+        self.report=lambda *args:None
         self.session=self.limit=self.task=None
         self.executor=ThreadPoolExecutor(1)
         self.caption=tk.StringVar()
+        self.auto_on=tk.BooleanVar(value=False)
+        db.execute('CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value INTEGER)')
+        setting=db.execute("SELECT value FROM preferences WHERE name='recycle'").fetchone()
+        self.recycle=tk.BooleanVar(value=bool(setting[0]) if setting else True)
+        self.recycle.trace_add('write',lambda *_:db.execute("INSERT OR REPLACE INTO preferences VALUES('recycle',?)",(int(self.recycle.get()),)))
         self.paint()
 
     def paint(self):
+        self.auto_on.set(self.limit is not None)
         text='YouTube  •  Disconnected'
         if self.session:
             text=self.session[2][:20]+'  •  '+(f'Private auto ({self.limit.left} left)' if self.limit else 'Auto off')
@@ -32,11 +51,14 @@ class Panel:
             try:
                 result=task.result()
                 if self.session:
+                    self.report('Uploaded',100)
                     self.notify('Uploaded • '+result)
                 else:
+                    self.report('Connected',100)
                     self.session=result
                     self.notify('Verified '+result[2]+'  /  '+result[1]+'. Uploads are off.')
             except Exception:
+                self.report('Check status',0)
                 self.stop()
                 self.notify('Upload unavailable or uncertain. Check queue and Studio before any further action.' if self.session
                             else 'Disconnected. Check desktop client, consent and expected channel ID.')
@@ -67,11 +89,12 @@ class Panel:
         if Path(client).resolve().is_relative_to(self.home.resolve()):
             return messagebox.showerror('Private file','Keep the client outside this project.')
         if not messagebox.askyesno('Open Google authorization?',f'Expected channel: {channel}\n\nView your YouTube account to verify the channel\n{SCOPES[0]}\n\nManage your YouTube videos for uploading\n{SCOPES[1]}\n\nSession only. No upload starts on connection. Continue to Google?',default='no'): return
+        self.report('Connecting')
         self.task=self.executor.submit(connect,client,channel)
         self.paint()
 
     def send(self,row,a,b,privacy):
-        self.task=self.executor.submit(upload,self.home,self.session,row,a,b,privacy)
+        self.task=self.executor.submit(send_and_cleanup,self.home,self.session,row,a,b,privacy,self.report,self.recycle.get())
         self.paint()
 
     def manual(self):
@@ -111,22 +134,22 @@ class Panel:
     def arm(self):
         if self.limit:
             self.stop()
-            return self.notify('Watch uploads off. An active transfer can finish.')
+            return self.notify('Automatic uploads off. An active transfer can finish.')
         folder=self.watch()
         if not folder or not self.session or self.task:
-            return messagebox.showinfo('Watch uploads off','Connect and start local watching first. Wait for any active operation.')
+            return messagebox.showinfo('Automatic uploads off','Connect and start local watching first. Wait for any active operation.')
         try:
             cfg=json.loads((self.home/'metadata.json').read_text(encoding='utf-8-sig'))
             if not cfg['enabled']: raise ValueError()
             preview=draft(dict(source=str(folder/'example.mp4'),seconds=10,selection=None),cfg)
             validate_text(*preview,'private')
         except Exception:
-            return messagebox.showerror('Watch uploads off','Check the local metadata template.')
+            return messagebox.showerror('Automatic uploads off','Check the local metadata template.')
         note=(f'Folder: {folder}\nChannel: {self.session[2]} / {self.session[1]}\n'
               'PRIVATE ONLY • up to 3 NEW MP4s • next 30 minutes\n'
               'No subfolders, existing files or manual selections. No per-video review.\n'
               'Template may include recording date and time. Example:\n\n'+'\n'.join(preview)+
-              '\n\nType PRIVATE to enable. Click Watch uploads again to stop.')
+              '\n\nType PRIVATE to enable. Click Automatic uploads again to stop.')
         if simpledialog.askstring('Enable automatic uploads?',note,parent=self.root)=='PRIVATE' and self.watch()==folder and folder.is_dir():
             self.limit=Limit(folder,folder.glob('*.mp4'),cfg)
             self.paint()
