@@ -1,0 +1,15 @@
+# Only reviewed files are public. Explicitly allow new source files here.
+*
+!/.gitignore
+!/README.md
+!/Start.cmd
+!/requirements.txt
+!/art.py
+!/local_metadata.py
+!/publish.py
+!/shorts.py
+!/studio.py
+!/youtube_panel.py
+!/branding.json
+!/metadata.json
+!/channel-logo.jpg

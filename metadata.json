@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "games": {"Apex Legends": "Apex Legends"},
+  "title": "{game} | {duration} gameplay | Sneaky Squid",
+  "description": "{game} gameplay from Sneaky Squid (@Sneaky_squid69).\n{recorded}{selection}\n#Shorts"
+}

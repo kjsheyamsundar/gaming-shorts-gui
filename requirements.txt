@@ -1,0 +1,3 @@
+# Optional YouTube features only
+google-auth-oauthlib==1.6.0
+google-api-python-client==2.204.1
