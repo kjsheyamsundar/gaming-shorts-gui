@@ -1,6 +1,6 @@
-# GamingShorts Studio for Windows
+# Squid Studio for Windows
 
-Studio makes 1080 × 1920 Shorts from MP4 recordings with the full gameplay centered over a blurred background. Preview and trim clips on a timeline, adjust branding, review titles and descriptions, and track export progress in Queue. The classic [Python GUI](../README.md#classic-gui) remains available separately.
+Studio makes 1080 × 1920 Shorts from MP4 recordings with the full gameplay centered over a blurred background. Preview and trim clips on a timeline, adjust branding, review titles and descriptions, and track export progress in Queue. The classic [Python GUI](../README.md#classic-gui) remains a separate project.
 
 This directory contains source for the Windows preview. The launcher uses a private loopback server, Microsoft Edge in app mode and a Windows tray icon. The portable build includes its own Python runtime. No installer, OAuth client, channel session, recordings or queue are in Git.
 
@@ -17,7 +17,13 @@ python -m pip install --target .\build-deps -r requirements.txt
 python build.py --deps .\build-deps --tools ".\ffmpeg\bin" --out .\dist
 ```
 
-Use a new output directory for each build. The script compiles the launcher, checks bundled imports, verifies the ZIP and prints SHA-256 checksums. Extract the whole portable ZIP and launch **GamingShortsStudio.exe**, or run the unsigned **GamingShortsStudio-Setup.exe** to install for the current Windows user. The installer creates desktop and Start menu shortcuts. Review licensing, corresponding source requirements and code signing before redistributing binaries.
+Use a new output directory for each build. The script compiles the launcher, checks bundled imports, verifies the ZIP and prints SHA-256 checksums. Extract the whole portable ZIP and launch **SquidStudio.exe**, or run the unsigned **SquidStudio-Setup.exe** to install for the current Windows user. The installer creates desktop and Start menu shortcuts. Review licensing, corresponding source requirements and code signing before redistributing binaries.
+
+## Upgrading from GamingShorts Studio
+
+Version 0.1.1 renames the standalone app to **Squid Studio**. Exit the old version from the tray first. For an installer upgrade, remove the old app from Windows Installed apps before running the new setup. For a portable upgrade, extract **SquidStudio-Portable.zip** into a new folder. Keep your existing data directory in place.
+
+Squid Studio keeps the original GamingShorts Studio data directory, protected sign-in, queue and output paths. The classic GUI has its own independent queue. Google consent may still show the existing OAuth project name.
 
 ## First run
 
@@ -25,7 +31,7 @@ Use a new output directory for each build. The script compiles the launcher, che
 - **Branding** controls the public Sneaky Squid logo, text and layout. Choose your own logo and text or disable branding. Change the defaults in [metadata.json](app/metadata.json) before building for another channel. Review the title and description before each upload.
 - **Watch folders** selects sources. **Auto uploads** controls which folders can send new exports and their visibility. **Scheduler** manages timing and limits. Monitoring and automatic uploads start off. Keep approval on and privacy private while testing. Separately approved scheduled uploads must be canceled in Scheduler.
 - Keep cleanup off until you have reviewed playback. Cleanup moves eligible exports to the Recycle Bin after YouTube returns a video ID and matching privacy. This can happen before processing finishes.
-- Closing the window can leave Studio in the tray. Use **Exit Studio** to quit. The [operating guide](README.txt) covers additional features and limits.
+- Closing the window can leave Studio in the tray. Use **Exit Squid Studio** to quit. The [operating guide](README.txt) covers additional features and limits.
 
 ## Optional YouTube connection
 

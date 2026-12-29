@@ -60,13 +60,13 @@ def build(args, temp):
             src = args.tools.parent / name
         shutil.copyfile(src, root / "tools" / name)
     runtime(root, args.deps)
-    compile_exe(HERE / "Launcher.cs", root / "GamingShortsStudio.exe")
+    compile_exe(HERE / "Launcher.cs", root / "SquidStudio.exe")
     subprocess.run([root / "runtime/python.exe", "-B", "-c",
                     "import tkinter, googleapiclient.discovery, google_auth_oauthlib.flow, certifi, publish"],
                    cwd=root, check=True)
 
-    portable = temp / "GamingShortsStudio-Portable.zip"
-    installer = temp / "GamingShortsStudio-Setup.exe"
+    portable = temp / "SquidStudio-Portable.zip"
+    installer = temp / "SquidStudio-Setup.exe"
     records = []
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
         for path in sorted(root.rglob("*")):

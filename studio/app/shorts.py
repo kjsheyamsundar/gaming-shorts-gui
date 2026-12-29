@@ -3,6 +3,7 @@ from pathlib import Path
 from collections import deque
 
 APP = Path(__file__).resolve().parent
+# Retain the original data location across the Squid Studio rename.
 ROOT = Path(os.environ['LOCALAPPDATA'])/'GamingShorts Studio'/'Data'
 ROOT.mkdir(parents=True,exist_ok=True)
 os.environ['PATH']=str(APP.parent/'tools')+';'+os.environ['PATH']

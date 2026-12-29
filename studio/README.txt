@@ -1,13 +1,14 @@
-GamingShorts Studio 0.1.0 | Windows x64 | personal preview
+Squid Studio 0.1.1 | Windows x64 | personal preview
 
 Extract the entire portable ZIP to a short local path before launching
-GamingShortsStudio.exe. Or run Setup and launch it from the Start menu.
+SquidStudio.exe. Or run Setup and launch it from the Start menu.
 This unsigned build uses Edge in app mode and Windows PowerShell. Python,
 FFmpeg and the Google client libraries are bundled. Close the window to
 stay in the tray. Exit from Studio or the tray to stop processing.
 Uninstall from Windows Settings > Apps. The queue, settings and exports
 stay in %LOCALAPPDATA%\GamingShorts Studio\Data. Open output folder
-shows Data\Shorts. No earlier app data or upload history is imported.
+shows Data\Shorts. Squid Studio reuses your GamingShorts Studio profile.
+The classic Python GUI keeps its own separate upload history.
 
 First launch
 Sign in with Google to connect a YouTube channel, or continue without

@@ -416,10 +416,10 @@ def updates():
         with urllib.request.urlopen('https://api.github.com/repos/kjsheyamsundar/gaming-shorts-gui/releases/latest',timeout=8) as res:
             tag=json.load(res)['tag_name']
             ver=tuple(map(int,re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)',tag).groups()))
-            state['updates']='New release '+tag if ver>(0,1,0) else 'Up to date'
+            state['updates']='New release '+tag if ver>(0,1,1) else 'Up to date'
     except Exception as e:state['updates']='No release yet' if getattr(e,'code',0)==404 else 'Check unavailable'
 def integrate(old,new):
-    exe=APP.parent/'GamingShortsStudio.exe'
+    exe=APP.parent/'SquidStudio.exe'
     for key,sub,value,data in [('startup',r'Software\Microsoft\Windows\CurrentVersion\Run','GamingShortsStudio',f'"{exe}"'),('menu',r'Software\Classes\SystemFileAssociations\.mp4\shell\GamingShortsStudio\command','',f'"{exe}" "%1"')]:
         if bool(old.get(key))==bool(new.get(key)):continue
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,sub) as reg:
@@ -430,7 +430,7 @@ def integrate(old,new):
         if key=='menu':
             parent=sub.rsplit('\\',1)[0]
             if new.get(key):
-                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,parent) as reg:winreg.SetValueEx(reg,'',0,winreg.REG_SZ,'Create Gaming Short')
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,parent) as reg:winreg.SetValueEx(reg,'',0,winreg.REG_SZ,'Create Short with Squid Studio')
             else:
                 for path in (sub,parent):
                     try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)

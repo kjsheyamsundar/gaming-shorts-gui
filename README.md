@@ -1,6 +1,6 @@
 # Gaming Shorts GUI
 
-**[GamingShorts Studio for Windows](studio/README.md)** is the standalone edition. Its [source, build scripts and tests](studio/) are separate from the classic Python GUI below. For the Windows launcher, tray and installer, start with the [Studio build instructions](studio/README.md#build-on-windows-x64).
+**[Squid Studio for Windows](studio/README.md)** is the standalone edition, previously called GamingShorts Studio. Its [source, build scripts and tests](studio/) are separate from the classic Python GUI below. For the Windows launcher, tray and installer, start with the [Studio build instructions](studio/README.md#build-on-windows-x64).
 
 ## Classic GUI
 

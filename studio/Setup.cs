@@ -7,8 +7,11 @@ using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Linq;
 using System.Reflection;
+[assembly: AssemblyTitle("Squid Studio Setup")]
+[assembly: AssemblyProduct("Squid Studio")]
+[assembly: AssemblyVersion("0.1.1.0")]
 class Setup {
- const string title="GamingShorts Studio",exe="GamingShortsStudio.exe",key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\GamingShortsStudio";
+ const string title="Squid Studio",exe="SquidStudio.exe",key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\GamingShortsStudio";
  static string me=Assembly.GetExecutingAssembly().Location;
  static string dest=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",title);
  static string un="Uninstall.exe";
@@ -28,6 +31,7 @@ class Setup {
  else{if(File.Exists(file)&&link.TargetPath!=target)continue;link.TargetPath=target;link.WorkingDirectory=dest;link.IconLocation=target+",0";link.Save();}
  }}
  static void install(bool test){
+ if(!test && Registry.CurrentUser.OpenSubKey(key)!=null)throw new Exception("A previous version is installed. Remove it from Installed apps before a fresh install. Your data stays in place.");
  if(Directory.Exists(dest))throw new Exception("Studio folder already exists. Uninstall the previous version first. Your data stays in place.");
  check(dest);
  string tmp=Path.GetTempFileName(),stage=dest+"-"+Guid.NewGuid().ToString("N");
@@ -41,7 +45,7 @@ class Setup {
  Directory.Move(stage,dest);
  if(test)return;
  using(var k=Registry.CurrentUser.CreateSubKey(key)){
- k.SetValue("DisplayName",title);k.SetValue("DisplayVersion","0.1.0");k.SetValue("DisplayIcon",Path.Combine(dest,exe));k.SetValue("UninstallString","\""+Path.Combine(dest,un)+"\" --uninstall");}
+ k.SetValue("DisplayName",title);k.SetValue("DisplayVersion","0.1.1");k.SetValue("DisplayIcon",Path.Combine(dest,exe));k.SetValue("UninstallString","\""+Path.Combine(dest,un)+"\" --uninstall");}
  shortcuts(false);
  }finally{File.Delete(tmp);}
  }
@@ -71,11 +75,11 @@ class Setup {
  if(test){dest=Path.Combine(Path.GetDirectoryName(me),"check-"+Guid.NewGuid().ToString("N"));install(true);File.WriteAllText(Path.Combine(dest,"keep.txt"),"sample");remove(true);if(File.Exists(Path.Combine(dest,exe))||!File.Exists(Path.Combine(dest,"keep.txt")))throw new Exception("Uninstall check failed");return 0;}
  bool uninstall=Path.GetFileName(me).Equals(un,StringComparison.OrdinalIgnoreCase)||args.Contains("--uninstall");
  bool removing=args.Contains("--remove")&&Path.GetFileName(me).StartsWith("GST-remove-");
- if(Process.GetProcessesByName("GamingShortsStudio").Length!=0)throw new Exception("Exit GamingShorts Studio from the tray first.");
- if(removing){System.Threading.Thread.Sleep(1200);remove(false);MessageBox.Show("Studio removed. Your settings and recordings were kept.");return 0;}
- if(MessageBox.Show(uninstall?"Remove Studio and its shortcuts? Settings, queue and media will be kept.":"Install GamingShorts Studio for this user?\n\n"+dest+"\n\nIncludes desktop and Start menu shortcuts. No automatic uploads or startup will be enabled.",title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
+ if(Process.GetProcessesByName("GamingShortsStudio").Length!=0 || Process.GetProcessesByName("SquidStudio").Length!=0)throw new Exception("Exit Squid Studio from the tray first.");
+ if(removing){System.Threading.Thread.Sleep(1200);remove(false);MessageBox.Show("Squid Studio removed. Your settings and recordings were kept.");return 0;}
+ if(MessageBox.Show(uninstall?"Remove Squid Studio and its shortcuts? Settings, queue and media will be kept.":"Install Squid Studio for this user?\n\n"+dest+"\n\nIncludes desktop and Start menu shortcuts. No automatic uploads or startup will be enabled.",title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
  if(uninstall){string temp=Path.Combine(Path.GetTempPath(),"GST-remove-"+Guid.NewGuid()+".exe");File.Copy(me,temp);Process.Start(temp,"--remove");}
- else{install(false);MessageBox.Show("Installed. Launch GamingShorts Studio from your desktop.",title);}
+ else{install(false);MessageBox.Show("Installed. Launch Squid Studio from your desktop.",title);}
  return 0;
  }catch(Exception ex){if(test)File.WriteAllText(me+".error",ex.ToString());else MessageBox.Show(ex.Message,title);return 1;}
  }
