@@ -19,8 +19,9 @@ class UI(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():return self.send_error(404)
         item=self.path.split('/')[-1]
-        allowed={'index.html':'text/html; charset=utf-8','style.css':'text/css','ui.js':'text/javascript','channel-logo.jpg':'image/jpeg','Studio.ico':'image/x-icon'}
+        allowed={'privacy.html':'text/html; charset=utf-8','index.html':'text/html; charset=utf-8','style.css':'text/css','ui.js':'text/javascript','channel-logo.jpg':'image/jpeg','Studio.ico':'image/x-icon'}
         if item in allowed:return self.reply((APP/item).read_bytes(),allowed[item])
+        if not e.accepted():return self.send_error(403)
         if item.startswith('photo-'):
             current=e.photo
             if current and item==current[1]:return self.reply(current[3],current[2])
@@ -53,6 +54,7 @@ class UI(BaseHTTPRequestHandler):
         try:
             n=int(self.headers['Content-Length'])
             if self.path.endswith('/drop'):
+                if not e.accepted():return self.send_error(403)
                 name=Path(urllib.parse.unquote(self.headers['X-File'])).name
                 if not re.fullmatch(r'[^\\/:*?"<>|]+\.mp4',name,re.I) or n>shutil.disk_usage(ROOT).free-2000000000:raise ValueError('Choose an MP4 with enough space for a library copy')
                 dest=ROOT/'Imports'/secrets.token_hex(5)/name
@@ -81,22 +83,20 @@ def commands():
         elif cmd=='REFRESH':e.request_stats()
         elif cmd=='STOP':e.stop()
         elif cmd=='EXIT':
-            if e.busy or e.active or not e.actions.empty():print('NOTICE Wait for the active job to finish.',flush=True)
+            if e.revoking or e.busy or e.active or not e.actions.empty():print('NOTICE Wait for the active job to finish.',flush=True)
             else:e.quit_event.set()
         elif cmd.startswith('FILE '):
-            try:e.state['open']=e.register(cmd[5:]);e.request_stats();open_ui()
+            try:e.receive_file(cmd[5:]);e.request_stats();open_ui()
             except Exception:pass
     e.stop();e.quit_event.set()
 if __name__=='__main__':
     server=ThreadingHTTPServer(('127.0.0.1',0),UI)
     host='127.0.0.1:'+str(server.server_port)
     if len(sys.argv)>1:
-        try:e.state['open']=e.register(sys.argv[1])
+        try:e.receive_file(sys.argv[1])
         except Exception:pass
-    e.count(0)
-    if e.state["saved"]:e.queue_login("resume",())
+    e.initialize()
     for fn in (server.serve_forever,e.worker,e.monitor,commands):threading.Thread(target=fn,daemon=True).start()
-    if e.cfg.get('updates'):e.pool.submit(e.updates)
     open_ui()
     e.quit_event.wait()
     server.shutdown()

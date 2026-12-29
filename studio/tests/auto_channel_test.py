@@ -11,6 +11,8 @@ os.environ['LOCALAPPDATA']=sandbox
 atexit.register(shutil.rmtree,sandbox,ignore_errors=True)
 import engine as e, protected_login as v,publish as p
 atexit.register(e.db.close)
+e.publish.revoke=MagicMock(return_value=True)
+assert e.api(dict(op='accept',version=e.POLICY_VERSION,agree=True))
 from google.oauth2.credentials import Credentials
 ch='UC'+'Z'*22
 cred=Credentials('mock-access',refresh_token='mock-refresh-test',client_id='test.apps.googleusercontent.com',client_secret='dummy-secret',token_uri='https://oauth2.googleapis.com/token',scopes=p.SCOPES)
@@ -50,7 +52,7 @@ with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_config') as f
  assert not e.state['welcome'] and e.session[1]==ch
  assert yt.channels.return_value.list.call_args.kwargs['mine'] is True
  assert e.session and login.call_args.kwargs['access_type']=='online' and not v.location(e.ROOT).exists()
- e.api(dict(op='disconnect'))
+ e.api(dict(op='disconnect',confirm=True))
  detect(True,True)
  assert e.session and login.call_args.kwargs['access_type']=='offline'
  assert e.state['saved'] and not e.state['auto']
@@ -74,7 +76,7 @@ with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_config') as f
  v.location(e.ROOT).write_bytes(b[:-1]+bytes([b[-1]^1]))
  e.signin('resume',())
  assert not e.session and not e.state['auto']
- e.api(dict(op='disconnect'))
+ e.api(dict(op='disconnect',confirm=True))
  assert not v.location(e.ROOT).exists()
  yt.videos.assert_not_called()
  print('PASS: discovery, zero, multiple, invalid, canceled, stale, session only, DPAPI, second process, no secret in status, re-verification, mismatch, corrupt data, forget, uploads OFF')

@@ -83,7 +83,7 @@ async function refresh(){
  if(!introActive&&S&&s.open&&s.open!==S.open)load(s.open);
  if(S&&s.channel!==S.channel)toast(s.channel||'Disconnected');
  S=s;el('activity').textContent=(S.phase==='Idle'?S.message:S.phase+' '+S.progress+'%')+' · '+S.waiting+' waiting';$('progress').value=S.progress;
- el('disk').textContent=S.free+' GB free  ·  '+(S.watching?'Watching':'Paused')+'  ·  Uploads '+(S.auto?'ON':'OFF');
+ el('disk').textContent=S.free+' GB free  ·  '+(S.watching?'Watching':'Paused')+'  ·  Uploads '+(S.auto?'until '+new Date(S.autoUntil*1000).toLocaleTimeString():'OFF');
  if(el('jobProgress'))el('jobProgress').value=S.progress;
  if(el('update'))el('update').textContent=S.updates;
  if(el('account'))el('account').textContent=S.connecting?'Checking sign-in…':S.channel||'Disconnected';
@@ -119,36 +119,34 @@ async function toggle(auto){
  if(!fs.length){await go(5);alert('Add a recording folder and save it first.');return}
  if(auto&&!fs.some(f=>f.auto)){await go(6);alert('Enable automatic uploads for a monitored folder first.');return}
  if(auto&&!S.channel){alert('Connect and verify your channel first.');return}
- let msg=(auto?'Start uploads for '+S.channel+'?\n'+(C.approval?'Review each clip before sending.':'New clips will upload without further approval.'):'Start local monitoring?')+'\n'+fs.map(f=>f.path+' • '+(f.auto?f.privacy:'local only')+(f.recursive?' • subfolders':'')+(f.existing?' • process existing locally':'')).join('\n')+'\nDaily limit '+C.limit+' • '+C.interval+' min apart. Existing clips require review.';
- if(confirm(msg))await api('watch',auto?'auto':'local')
+ if(auto)return startAuto();
+ if(confirm('Start local monitoring?\n'+fs.map(f=>f.path+(f.recursive?' • subfolders':'')).join('\n')))await api('watch','local')
 }
 function account(){
- const forget=btn(S.saved?'Disconnect & forget':'Disconnect',async()=>{
-  if(confirm('Disconnect, remove the saved login from this PC and cancel pending uploads?')){await api('disconnect');await refresh();go(page)}
- });
+ const forget=btn('Revoke access & clear YouTube data',revokeAccess);
  const status=S.connecting?'Checking sign-in…':S.channel||'Disconnected';
  const actions=S.connecting?small('Finish Google consent in your browser if prompted.'):
  S.channel?row(forget,btn('Refresh channel stats',async()=>{await api('stats');toast('Refreshing…')})):
  S.saved?row(btn('Retry saved login',async()=>{await api('resume');await refresh();go(page)}),forget):
  row(btn('Connect & remember',()=>connect(true),'primary'),btn('Connect once',()=>connect(false)));
  const picture='<span id="account-picture" class="channel-picture" '+(S.channel?'':'hidden')+'>'+esc(Array.from(status)[0])+'</span>';
- return card('YouTube','<div class="channel-identity">'+picture+'<p class="grow" id="account">'+esc(status)+'</p></div>'+actions+small(S.saved?'Windows-encrypted sign-in saved on this PC. Studio checks the channel on launch.':S.channel?'Connected for this session only.':'Remembering your account is optional. Automatic uploads stay off on launch.'))
+ return card('YouTube','<div class="channel-identity">'+picture+'<p class="grow" id="account">'+esc(status)+'</p></div>'+reminder()+actions+small(S.saved?'Windows-encrypted sign-in saved on this PC. Studio checks the channel on launch.':S.channel?'Connected for this session only.':'Remembering your account is optional. Automatic uploads stay off on launch.'))
 }
 async function connect(remember=false){
+ if(S.revocationPending)return alert('Review access in Google permissions first.');
  let promptText=remember?'Remember this channel on this PC? Google will request offline access. Studio encrypts the refresh token for your Windows user.':'Connect for this session only?';
  if(confirm(promptText+' Studio uses your existing private desktop JSON or asks you to choose it. Choose your channel in Google and review viewing and upload permissions. Confirm the detected channel here. Uploads stay off.')){
   const started=await api('connect',null,{remember});if(!started)toast('No desktop client selected.');await refresh();go(page)
  }
 }
 function overview(){
- const a=S.analytics,v=a.videos||[],max=Math.max(1,...v.map(i=>i.views));
+ const a=S.analytics,v=a.videos||[];
  const warning=a.failed?p('Refresh failed. '+(a.refreshed?'Showing the last successful refresh. ':'')+'Check your connection and retry.'):'';
- if(!a.refreshed)return card('Channel overview',S.refreshing?p('Refreshing channel stats across all your uploads…'):warning+p(S.connecting?'Verifying your YouTube channel…':S.channel?'Use Refresh channel stats to try again.':'Connect a channel to see views, subscribers and total likes.'));
- const pendingRefresh=S.refreshing?small('Refreshing channel stats…'):'';
+ if(!a.refreshed)return card('YouTube channel',S.refreshing?p('Refreshing channel stats…'):warning+p(S.connecting?'Verifying your YouTube channel…':S.channel?'Use Refresh channel stats to try again.':'Connect to see YouTube channel statistics.'));
  const fmt=n=>n==null?'—':Number(n).toLocaleString();
- const metrics=three(...[['Views',a.viewCount],['Subscribers',a.subscriberCount],[a.complete?'Total likes':'Partial likes',a.likeSum]].map(([t,n])=>'<div>'+small(t)+'<div class="number">'+fmt(n)+'</div></div>'));
- const coverage=a.complete?'Likes across all '+fmt(a.uploadCount)+' uploads, including Shorts':'Likes available for '+fmt(a.likeCoverage)+' of '+fmt(a.uploadCount)+' uploads. Refresh to try again.';
- return card('Channel overview',pendingRefresh+warning+metrics+small(coverage+' · '+local(a.refreshed))+(v.length?p('Most viewed of your latest '+v.length+' uploads'):'')+v.slice(0,page===8?50:4).map(i=>item('<a target="_blank" rel="noreferrer" href="https://www.youtube.com/watch?v='+encodeURIComponent(i.id)+'">'+esc(i.title)+'</a>'+row('<progress max="'+max+'" value="'+i.views+'"></progress>',esc(i.views)+' views · '+esc(i.likes)+' likes'))).join(''))
+ const metrics=three(...[['Views',a.viewCount],['Subscribers',a.subscriberCount],['Public videos',a.videoCount]].map(([t,n])=>'<div>'+small(t)+'<div class="number">'+fmt(n)+'</div></div>'));
+ return card('YouTube channel',warning+metrics+small('Source · YouTube · '+local(a.refreshed)+(S.refreshing?' · Refreshing…':''))+
+  (v.length?p('Recent uploads on YouTube'):'')+v.slice(0,page===8?50:4).map(i=>item('<a target="_blank" rel="noreferrer" href="https://www.youtube.com/watch?v='+encodeURIComponent(i.id)+'">'+esc(i.title)+'</a>'+small(fmt(i.views)+' views · '+fmt(i.likes)+' likes'))).join(''))
 }
 function dashboard(){
  section.innerHTML=master()+grid('<div>'+overview()+'<br>'+account()+'</div>','<div>'+card('Processing queue',p(S.phase+' • '+S.waiting+' waiting')+S.rows.slice(0,4).map(r=>item(esc(r.source.split('\\').pop())+small(r.state))).join('')+row(btn('Review queue',()=>go(4)),btn('Watch folders',()=>go(5))))+'<br>'+card('Schedule',p(S.pending+' pending • '+C.limit+' per day')+p(S.monitor)+btn('View schedule',()=>go(7)))+'</div>')+small('Studio API requests today (estimate) '+S.api+' • Gaming mode '+(C.gaming?'on':'off'))
@@ -189,8 +187,8 @@ function autoUploads(){
  heading('Decide which monitored folders can send new recordings to YouTube.',toPage('Watch folders',5),toPage('Scheduler',7));
  const f=C.folders[selected];
  const folders=C.folders.map((x,i)=>line(fileName(x.path),x.enabled?(x.auto?'Uploads allowed • '+x.privacy:'Local only'):'Monitoring disabled',btn('Edit',()=>selectFolder(i),selected===i?'selected':''))).join('');
- const policy=card('Upload policy',autoswitch(true)+sw('Require approval for each clip',C,'approval')+small('Turn off approval only if you want unattended uploads. Duplicates are skipped. Clips over three minutes need review.')+saveBtn());
- const form=f?card('Rules for '+fileName(f.path),small(f.path)+sw('Allow automatic uploads',f,'auto')+field('Privacy',f,'privacy',priv)+field('Title template',f,'title')+field('Description',f,'description','area')+small('Available fields   {game}  {duration}  {recorded}  {selection}')+sw('Recycle verified uploads',f,'clean')+small('Global cleanup in Settings is '+(C.cleanup?'on.':'off. Both switches must be on for unattended cleanup.'))+row(saveBtn(),toPage('Cleanup settings',12))):card('Folder rules',blank('Add a source first','Choose a recording folder before allowing uploads.',toPage('Choose folders',5)));
+ const policy=card('Upload policy',autoswitch(true)+sw('Require approval for each clip',C,'approval')+small('Unattended permission expires after one hour. Local monitoring stays on. Require review for mixed audiences. Duplicates are skipped. Clips over three minutes need review.')+saveBtn());
+ const form=f?card('Rules for '+fileName(f.path),small(f.path)+sw('Allow automatic uploads',f,'auto')+field('Privacy',f,'privacy',priv)+field('Audience for every automatic upload',f,'audience',audiences)+field('Title template',f,'title')+field('Description',f,'description','area')+small('Available fields   {game}  {duration}  {recorded}  {selection}')+sw('Recycle verified uploads',f,'clean')+small('Global cleanup in Settings is '+(C.cleanup?'on.':'off. Both switches must be on for unattended cleanup.'))+row(saveBtn(),toPage('Cleanup settings',12))):card('Folder rules',blank('Add a source first','Choose a recording folder before allowing uploads.',toPage('Choose folders',5)));
  section.innerHTML+='<div class="grid"><div class="stack">'+account()+policy+'</div><div class="stack">'+card('Upload sources',folders||p('No monitored folders.'))+form+'</div></div>'
 }
 const cancelBtn=r=>btn('Cancel schedule',async()=>{await api('cancel',r.digest);await refresh();go(page)});
@@ -204,13 +202,8 @@ function scheduler(){
  card('Ready to schedule',ready.map(r=>line(r.title||fileName(r.source),r.privacy,btn('Review & schedule',()=>review(r)))).join('')||p('Finished clips will appear here.'))
 }
 function analytics(){
- heading('Likes cover all uploads. Rankings show the latest 50 uploads, including Shorts.',toPage('Local upload history',10));
- const v=S.analytics.videos||[];
- section.innerHTML+=grid(account(),card('API usage',small('Estimated requests from Studio today')+'<div class="number">'+esc(S.api)+'</div>'+small('This is a request count, not a quota balance.')))+overview();
- if(v.length){
-  const ranked=[...v].sort((a,b)=>Number(b.likes||0)-Number(a.likes||0)).slice(0,5);
-  section.innerHTML+=card('Most liked recent uploads',ranked.map(x=>line(x.title,x.likes+' likes',videoLink(x.id))).join(''))
- }
+ heading('YouTube channel statistics and up to 50 recent uploads. A dash means unavailable.',toPage('Local upload history',10));
+ section.innerHTML+=grid(account(),card('Local activity',small('API requests estimated by Squid Studio today')+'<div class="number">'+esc(S.api)+'</div>'))+overview()
 }
 function highlights(){
  heading('Find moments with motion and audio peaks, then send your picks to the editor.',btn('Choose recording',async()=>{const keys=await api('pick','mp4');if(keys.length){await refresh();await load(keys[0],3)}},'primary'));
@@ -224,12 +217,12 @@ function highlights(){
  async function scan(){el('suggestions').textContent='Scanning audio and motion…';try{const result=await api('analyze',id);if(ticket===stamp){analysis=result;show()}}catch(e){if(ticket===stamp)el('suggestions').textContent='Scan unavailable. Try a different recording.'}}
  show()
 }
-const videoLink=vid=>'<a target="_blank" rel="noreferrer" href="https://www.youtube.com/watch?v='+encodeURIComponent(vid)+'">YouTube ↗</a>';
+const videoLink=vid=>!/^[a-zA-Z0-9_-]{11}$/.test(vid)?small('Link cleared'):'<a target="_blank" rel="noreferrer" href="https://www.youtube.com/watch?v='+encodeURIComponent(vid)+'">YouTube ↗</a>';
 function uploadHistory(){
  heading('Confirmed uploads from this Studio queue, including exports already recycled.',toPage('View storage',11));
  const sent=S.rows.filter(r=>r.state==='Uploaded').sort((a,b)=>b.stamp-a.stamp);
  section.innerHTML+=card('Published and private videos','<input type="search" id="findUpload" placeholder="Search title, file or channel"><div id="matches"></div>');
- const search=()=>{const q=el('findUpload').value.toLowerCase();el('matches').innerHTML=sent.filter(r=>[r.title,r.source,r.target,r.detail].join(' ').toLowerCase().includes(q)).map(r=>line(r.title||fileName(r.source),(r.stamp?local(r.stamp)+' • ':'')+r.target+' • '+(r.video?'Local copy':'No local copy'),videoLink(r.detail.split(' ')[0]))).join('')||blank(sent.length?'No matches':'No uploads yet','Confirmed sends will appear here with a link to YouTube.')};
+ const search=()=>{const q=el('findUpload').value.toLowerCase();el('matches').innerHTML=sent.filter(r=>[r.title,r.source,r.target,r.detail].join(' ').toLowerCase().includes(q)).map(r=>line(r.title||fileName(r.source),(r.stamp?local(r.stamp)+' • ':'')+(r.target||'Local record')+' • '+(r.video?'Local copy':'No local copy'),videoLink(r.detail.split(' ')[0]))).join('')||blank(sent.length?'No matches':'No uploads yet','Confirmed sends will appear here with a link to YouTube.')};
  el('findUpload').oninput=search;search()
 }
 function storage(){
@@ -251,7 +244,7 @@ async function choose(){
 }
 async function load(key,destination=1){if(key!==id){info=await api('info',key);id=key;ranges=[];current=0;analysis={}}await go(destination)}
 window.ondragover=e=>e.preventDefault();window.ondrop=async e=>{
- e.preventDefault();if(introActive)return;let files=[...e.dataTransfer.files];if(!files.length||!confirm('Copy dropped MP4 files into the Studio library? Use Add recordings to open in place.'))return;
+ e.preventDefault();if(!S||introActive||privacyBox.open)return;let files=[...e.dataTransfer.files];if(!files.length||!confirm('Copy dropped MP4 files into the Studio library? Use Add recordings to open in place.'))return;
  for(let f of files){toast('Importing '+f.name);let r=await fetch('drop',{method:'POST',headers:{'X-Studio':'1','X-File':encodeURIComponent(f.name)},body:f});if(!r.ok)throw Error(await r.json())}await refresh();go(2)
 };
 function library(){
@@ -264,15 +257,19 @@ async function batch(ids,spans){
 }
 function watchVideo(key){modal('<video autoplay controls src="'+key+'"></video>')}
 function review(r){
- let d={title:r.title,body:r.body,privacy:r.privacy},scheduled=page===7, noop=()=>{};
+ let d={title:r.title,body:r.body,privacy:r.privacy,audience:audiences[0]},scheduled=page===7, noop=()=>{};
  async function send(op){
  if(op==='plan'){
  if(scheduled&&(!d.date||Date.parse(d.date)<=Date.now()))return alert('Choose a future date and time.');
  d.when=d.date?Date.parse(d.date)/1000:Date.now()/1000;
- if(!confirm('Upload to '+(S.channel||'disconnected')+' • '+d.privacy+'\n'+d.title+'\n'+local(d.when)+' or later, subject to limits.\nAutomatic cleanup '+(C.cleanup?'ON':'OFF')+' • Close Studio to cancel pending schedules.'))return}
+ if(!S.channel)return alert('Connect and verify your channel first.');
+ if(!audiences.slice(1).includes(d.audience))return alert('Choose the audience for this Short.');
+ d.channel=S.channel;
+ d.confirmed=await approveUpload('YouTube • '+d.channel+'\n'+d.privacy+' • '+d.audience+'\n\n'+d.title+'\n'+d.body+'\n\n'+local(d.when)+' or later, subject to limits.\nAutomatic cleanup '+(C.cleanup?'ON':'OFF')+' • Exit Studio to cancel pending schedules.');
+ if(!d.confirmed)return}
  await api(op,r.digest,d);dlg.close();await refresh();go(page)
  }
- modal('<h2>Review Short</h2><video controls src="'+r.video+'"></video>'+field('Title',d,'title','text',noop)+field('Description',d,'body','area',noop)+field('Privacy',d,'privacy',priv,noop)+field(scheduled?'Schedule for':'Optional schedule',d,'date','datetime-local',noop)+row(btn('Save draft',()=>send('edit')),btn(scheduled?'Approve schedule':'Approve upload',()=>send('plan'),'primary')))
+ modal('<h2>Review Short</h2><video controls src="'+r.video+'"></video>'+field('Title',d,'title','text',noop)+field('Description',d,'body','area',noop)+field('Privacy',d,'privacy',priv,noop)+field('Audience',d,'audience',audiences,noop)+field(scheduled?'Schedule for':'Optional schedule',d,'date','datetime-local',noop)+row(btn('Save draft',()=>send('edit')),btn(scheduled?'Review schedule':'Review upload',()=>send('plan'),'primary')))
 }
 function exportControls(o){
  return sw('Branding',o,'brand')+sw('Mute audio',o,'mute')+field('Volume %',o,'volume','number',null,'min="0" max="200"')+sw('Normalize',o,'norm')+sw('Local captions',o,'captions')+sw('Reframe facecam',o,'face')+field('Width',o,'size',['1080','720'])+field('FPS',o,'fps',['Source','30','60'])+field('Quality',o,'quality',['High','Standard'])+field('Encoder',o,'gpu',['Auto','CPU','nvenc','qsv','amf'])
@@ -339,7 +336,7 @@ async function detect(){
 }
 function settings(){
  const change=()=>{dirty=true;theme()},themes=['Dark','Liquid Glass Dark','Light','Liquid Glass Light','System'];
- section.innerHTML=master()+'<div class="themes">'+themes.map((t,i)=>'<button class="'+(C.theme===t?'selected':'')+'" data-action="'+bind(()=>{C.theme=t;change();settings()})+'"><div style="background:'+['#171b20','linear-gradient(35deg,#10232a,#138060,#061626)','#fff','linear-gradient(35deg,#fff,#9fe8fa)','linear-gradient(135deg,#181d22 50%,#fff 50%)'][i]+'"></div>'+t+'</button>').join('')+'</div>'+grid(card('Appearance',field('Accent color',C,'accent','color',change)+field('Panel opacity',C,'opacity','range',change,'min="45" max="100"')+field('Blur',C,'blur','range',change,'max="42"')+sw('Animations',C,'animations',change)+sw('Performance mode',C,'performance',change)+item('<h3>Preferences</h3>')+row(btn('Preview welcome page',()=>showIntro(true)),btn('Back up settings',()=>api('backup')),btn('Restore',async()=>{if(confirm('Load only your trusted settings backup. Review before saving.')){let d=await api('restore');if(d){C=d;change();settings()}}}))+picker(C,'model','Local Whisper model')+small('Use a trusted whisper.cpp .bin file. No automatic download.')+saveBtn()),card('Windows integration',sw('Start with Windows',C,'startup')+sw('Right-click MP4 shortcut',C,'menu')+sw('Desktop notifications',C,'notify')+sw('Check GitHub Releases on launch',C,'updates')+row(btn('Check for updates',()=>api('updates')),'<a target="_blank" rel="noreferrer" href="https://github.com/kjsheyamsundar/gaming-shorts-gui/releases">Releases ↗</a>')+'<p id="update">'+esc(S.updates)+'</p>'+small('Squid Studio 0.1.1 • Close window to keep running in tray. Exit stops Studio.')+btn('Keyboard shortcuts',()=>alert('M • Mark highlight in the editor. Drag the timeline handles to trim.'))+row(btn('Folder rules',()=>go(6)),saveBtn())))+account()
+ section.innerHTML=master()+'<div class="themes">'+themes.map((t,i)=>'<button class="'+(C.theme===t?'selected':'')+'" data-action="'+bind(()=>{C.theme=t;change();settings()})+'"><div style="background:'+['#171b20','linear-gradient(35deg,#10232a,#138060,#061626)','#fff','linear-gradient(35deg,#fff,#9fe8fa)','linear-gradient(135deg,#181d22 50%,#fff 50%)'][i]+'"></div>'+t+'</button>').join('')+'</div>'+grid(card('Appearance',field('Accent color',C,'accent','color',change)+field('Panel opacity',C,'opacity','range',change,'min="45" max="100"')+field('Blur',C,'blur','range',change,'max="42"')+sw('Animations',C,'animations',change)+sw('Performance mode',C,'performance',change)+item('<h3>Preferences</h3>')+row(btn('Preview welcome page',()=>showIntro(true)),btn('Back up settings',()=>api('backup')),btn('Restore',async()=>{if(confirm('Load only your trusted settings backup. Review before saving.')){let d=await api('restore');if(d){C=d;change();settings()}}}))+picker(C,'model','Local Whisper model')+small('Use a trusted whisper.cpp .bin file. No automatic download.')+saveBtn()),card('Windows integration',sw('Start with Windows',C,'startup')+sw('Right-click MP4 shortcut',C,'menu')+sw('Desktop notifications',C,'notify')+sw('Check GitHub Releases on launch',C,'updates')+row(btn('Check for updates',()=>api('updates')),'<a target="_blank" rel="noreferrer" href="https://github.com/kjsheyamsundar/gaming-shorts-gui/releases">Releases ↗</a>')+'<p id="update">'+esc(S.updates)+'</p>'+small('Squid Studio 0.1.2 preview • Close window to keep running in tray. Exit stops Studio.')+btn('Keyboard shortcuts',()=>alert('M • Mark highlight in the editor. Drag the timeline handles to trim.'))+row(btn('Folder rules',()=>go(6)),saveBtn())))+account()
 }
 let introActive=false,introPreview=false,introWaiting=false,joining=false;
 const introPanel=which=>{
@@ -391,6 +388,7 @@ el('intro-skip').onclick=leaveIntro;
 el('intro-setup').onsubmit=async event=>{
  event.preventDefault();
  if(introPreview||joining||introWaiting||!introActive||S.connecting)return;
+ if(S.revocationPending)return alert('Continue without signing in and review Google permissions on the dashboard first.');
  joining=true;
  const button=el('intro-authorize');button.disabled=true;button.textContent='Opening Google…';
  try{
@@ -408,10 +406,106 @@ for(let i=0;i<83;i++){
  bar.setAttribute('fill',i>10&&i<67?'#b3fa80':'#5f8a96');el('audio-bars').append(bar)
 }
 
-(async()=>{C=await api('cfg');theme();await refresh();
+const privacyBox=el('policy-box');
+async function showPolicy(required=false){
+ const receipt=await api('policy');
+ const response=await fetch('privacy.html',{cache:'no-store'});
+ if(!response.ok)throw Error('Unable to load privacy policy. Restart Studio.');
+ const html=await response.text();
+ const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(html)));
+ if(Array.from(hash,v=>v.toString(16).padStart(2,'0')).join('')!==receipt.version)throw Error('Policy changed. Restart Studio.');
+ el('policy-text').innerHTML=html;
+ el('policy-text').scrollTop=0;
+ el('consent-fields').hidden=!required;
+ el('policy-revoke').hidden=!required||!receipt.remembered;
+ el('policy-revoke').onclick=async()=>{
+  if(!confirm('Remove the saved sign-in and YouTube links, and revoke all Google permissions for this project? Your local recordings and YouTube videos will stay.'))return;
+  const result=await api('disconnect',null,{confirm:true});
+  el('policy-revoke').hidden=true;
+  alert(result.revoked?'Google revocation confirmed.':'Local sign-in cleared. Verify revocation using the Google permissions link in the policy.')
+ };
+ el('policy-close').textContent=required?'Decline and exit':'Close';
+ el('policy-accept').hidden=!required;
+ el('policy-check').checked=false;
+ el('policy-accept').disabled=true;
+ el('policy-check').onchange=()=>el('policy-accept').disabled=!el('policy-check').checked;
+ privacyBox.oncancel=event=>{if(required)event.preventDefault()};
+ el('policy-close').onclick=async()=>{
+  if(!required){privacyBox.close();return}
+  await api('exit');window.close()
+ };
+ el('policy-accept').onclick=async()=>{
+  if(!required||!el('policy-check').checked)return;
+  el('policy-accept').disabled=true;
+  try{
+   await api('accept',null,{version:receipt.version,agree:true});
+   privacyBox.close();await boot()
+  }catch(err){el('policy-accept').disabled=false;alert(err.message)}
+ };
+ privacyBox.showModal();
+ el('policy-text').focus()
+}
+for(const button of document.querySelectorAll('.open-policy'))button.onclick=()=>showPolicy();
+const audiences=['Choose audience','Not made for kids','Made for kids'];
+const permissionsLink='<a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noreferrer">Google permissions ↗</a>';
+const warningHTML='<p class="yt-notice">By clicking &apos;upload,&apos; you certify that the content you are uploading complies with the YouTube Terms of Service (including the YouTube Community Guidelines) at <a target="_blank" rel="noreferrer" href="https://www.youtube.com/t/terms">https://www.youtube.com/t/terms</a>. Please be sure not to violate others’ copyright or privacy rights.</p>';
+function approveUpload(summary){
+ const box=el('upload-box');
+ if(box.open)return Promise.resolve(false);
+ el('upload-summary').textContent=summary;
+ el('upload-notice').innerHTML=warningHTML;
+ el('upload-confirmed').checked=false;
+ const yes=el('upload-yes');
+ yes.disabled=true;
+ el('upload-confirmed').onchange=()=>yes.disabled=!el('upload-confirmed').checked;
+ return new Promise(resolve=>{
+  box.onclose=()=>resolve(box.returnValue==='upload'&&el('upload-confirmed').checked);
+  box.returnValue='';
+  el('upload-no').onclick=()=>box.close('cancel');
+  yes.onclick=()=>{if(!yes.disabled)box.close('upload')};
+  box.showModal();box.scrollTop=0
+ })
+}
+async function startAuto(){
+ const {settings:c,scope,channel,template}=await api('watchReview');
+ const folders=c.folders.filter(f=>f.enabled&&f.auto===true);
+ const unattended=c.approval===false;
+ const summary=folders.map(f=>[f.path+(f.recursive?' (including subfolders)':''),
+  'Visibility • '+f.privacy+'  /  Audience • '+(f.audience||'Review each clip'),
+  'Title • '+(f.title||template.title),'Description • '+(f.description||template.description),
+  'Recycle confirmed export • '+(c.cleanup&&f.clean?'Yes':'No')].join('\n')).join('\n\n');
+ const details=channel+'\n\n'+summary+'\n\nDaily limit '+c.limit+' • '+c.interval+' min between uploads.'+
+  (c.first?' Earliest send '+local(c.first)+'.':'')+
+  '\nNew recordings only. Existing files need manual approval. Other enabled folders are local only.';
+ if(unattended){
+  if(!await approveUpload('Allow unattended uploads to YouTube for one hour?\n'+details+
+   '\n\nEach new qualifying MP4 will be sent without another prompt. Use only folders where every clip fits the audience above. Stop automatic uploads to cancel waiting automatic sends.'))return
+ }else if(!confirm('Monitor for one hour with review required before every upload?\n'+details+'\nLocal monitoring continues afterward.'))return;
+ await api('watch','auto',{confirmed:true,scope})
+}
+async function revokeAccess(){
+ if(!confirm('Stop monitoring, cancel all pending uploads, revoke Google access and clear the local sign-in, cached channel data and YouTube links? This can revoke all permissions for apps sharing this Google project. Local recordings, exports, drafts and duplicate protection stay. Nothing is deleted on YouTube.'))return;
+ const result=await api('disconnect',null,{confirm:true});
+ await refresh();await go(page);
+ if(!result.revoked)modal('<h2>Finish in Google Account</h2>'+p('Local sign-in and YouTube data cleared. Google did not confirm revocation. Remove access from your Google account before reconnecting.')+permissionsLink)
+}
+function reminder(){
+ if(!S.revocationPending)return '';
+ return p('Google revocation is unconfirmed. Check your permissions before signing in again.')+row(permissionsLink,btn('I checked Google permissions',async()=>{
+  if(confirm('Have you checked that Google access is removed?')){await api('clearReminder');await refresh();go(page)}
+ }))
+}
+
+async function boot(){C=await api('cfg');theme();await refresh();
  if(S.welcome){showIntro();introStatus()}else if(S.open)await load(S.open);else go(0);
  setInterval(async()=>{try{
  let last=S;await refresh();
  if(introActive){introStatus();return}
- if(!dirty&&!dlg.open&&([0,4,8,10,11].includes(page)||(last.connecting!==S.connecting||last.saved!==S.saved||last.channel!==S.channel||last.auto!==S.auto||last.watching!==S.watching||page===7&&last.pending!==S.pending)&&[5,6,7,12].includes(page))&&(last.connecting!==S.connecting||last.saved!==S.saved||last.channel!==S.channel||last.refreshing!==S.refreshing||last.analytics.refreshed!==S.analytics.refreshed||last.analytics.attempt!==S.analytics.attempt||last.message!==S.message||last.phase!==S.phase||last.waiting!==S.waiting||last.rows.length!==S.rows.length||last.auto!==S.auto||last.watching!==S.watching||last.pending!==S.pending)){let scroll=$('main').scrollTop;go(page);$('main').scrollTop=scroll}
- }catch{el('activity').textContent='Studio offline • reopen from launcher'}},1500)})();
+ if(!dirty&&!dlg.open&&!el('upload-box').open&&!privacyBox.open&&([0,4,8,10,11].includes(page)||(last.connecting!==S.connecting||last.saved!==S.saved||last.channel!==S.channel||last.auto!==S.auto||last.watching!==S.watching||page===7&&last.pending!==S.pending)&&[5,6,7,12].includes(page))&&(last.connecting!==S.connecting||last.saved!==S.saved||last.channel!==S.channel||last.refreshing!==S.refreshing||last.analytics.refreshed!==S.analytics.refreshed||last.analytics.attempt!==S.analytics.attempt||last.message!==S.message||last.phase!==S.phase||last.waiting!==S.waiting||last.rows.length!==S.rows.length||last.auto!==S.auto||last.watching!==S.watching||last.pending!==S.pending)){let scroll=$('main').scrollTop;go(page);$('main').scrollTop=scroll}
+ }catch{el('activity').textContent='Studio offline • reopen from launcher'}},1500)}
+(async()=>{
+ try{
+  if((await api('policy')).accepted)await boot();
+  else await showPolicy(true);
+ }catch(error){alert('Unable to start Squid Studio. '+error.message)}
+})();

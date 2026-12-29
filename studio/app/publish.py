@@ -113,7 +113,22 @@ class Limit:
                 and p.parent==self.folder and p.suffix.lower()=='.mp4'
                 and p.resolve()==p and p.is_file() and not p.is_symlink())
 
-def upload(root,session,row,title,body,privacy,report=lambda *args:None):
+def revoke(token):
+    """Never put a token in a URL, exception, status message or log."""
+    if not isinstance(token,str) or not token:
+        return False
+    import requests
+    try:
+        with requests.post('https://oauth2.googleapis.com/revoke', data={'token':token},
+                           timeout=(5,10), allow_redirects=False) as response:
+            return response.status_code==200
+    except requests.RequestException:
+        return False
+
+
+def upload(root,session,row,title,body,privacy,report=lambda *args:None,*,made_for_kids):
+    if type(made_for_kids) is not bool:
+        raise ValueError('Choose the audience for this video')
     report('Checking upload')
     from googleapiclient.http import MediaIoBaseUpload
     validate_text(title,body,privacy)
@@ -135,7 +150,7 @@ def upload(root,session,row,title,body,privacy,report=lambda *args:None):
             conn.execute('INSERT INTO sends VALUES(?,?)',(checksum,row['digest']))
         try:
             req=api.videos().insert(part='snippet,status',notifySubscribers=False,
-                body={'snippet':{'title':title,'description':body},'status':{'privacyStatus':privacy}},
+                body={'snippet':{'title':title,'description':body},'status':{'privacyStatus':privacy,'selfDeclaredMadeForKids':made_for_kids}},
                 media_body=media)
             result=None
             report('Uploading',0)

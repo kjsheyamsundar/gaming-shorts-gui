@@ -10,6 +10,8 @@ os.environ['LOCALAPPDATA']=sandbox
 atexit.register(shutil.rmtree,sandbox,ignore_errors=True)
 import engine as e,server
 atexit.register(e.db.close)
+e.publish.revoke=MagicMock(return_value=True)
+assert e.api(dict(op='accept',version=e.POLICY_VERSION,agree=True))
 def wait(check):
     for i in range(100):
         if check():return
@@ -29,11 +31,11 @@ with patch.object(e,'channel_analytics') as stats,patch.object(e.publish,'upload
     assert not e.session and not stats.called
     restore.side_effect=None
     restore.return_value=((yt,channel,'Mock'),None)
-    stats.return_value={'complete':True,'refreshed':123,'likeSum':548}
+    stats.return_value={'complete':True,'refreshed':123,'viewCount':548}
     e.queue_login('resume',())
     idle()
     stats.assert_called_once_with(yt,channel)
-    assert e.state['analytics']['likeSum']==548
+    assert e.state['analytics']['viewCount']==548
     class Commands:
         def __iter__(self):
             yield 'REFRESH'
@@ -44,12 +46,12 @@ with patch.object(e,'channel_analytics') as stats,patch.object(e.publish,'upload
             stats.side_effect=TimeoutError()
             yield 'REFRESH'
             idle()
-            assert stats.call_count==3 and e.state['analytics']['failed'] and e.state['analytics']['likeSum']==548
+            assert stats.call_count==3 and e.state['analytics']['failed'] and e.state['analytics']['viewCount']==548
             stats.side_effect=None
             e.api({'op':'stats'})
             idle()
             assert stats.call_count==4 and not e.state['analytics'].get('failed')
-            e.api({'op':'disconnect'})
+            e.api({'op':'disconnect','confirm':True})
             yield 'OPEN'
             idle()
             assert stats.call_count==4 and not e.session

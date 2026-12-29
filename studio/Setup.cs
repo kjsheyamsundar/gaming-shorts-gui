@@ -9,7 +9,7 @@ using System.Linq;
 using System.Reflection;
 [assembly: AssemblyTitle("Squid Studio Setup")]
 [assembly: AssemblyProduct("Squid Studio")]
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
 class Setup {
  const string title="Squid Studio",exe="SquidStudio.exe",key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\GamingShortsStudio";
  static string me=Assembly.GetExecutingAssembly().Location;
@@ -45,7 +45,7 @@ class Setup {
  Directory.Move(stage,dest);
  if(test)return;
  using(var k=Registry.CurrentUser.CreateSubKey(key)){
- k.SetValue("DisplayName",title);k.SetValue("DisplayVersion","0.1.1");k.SetValue("DisplayIcon",Path.Combine(dest,exe));k.SetValue("UninstallString","\""+Path.Combine(dest,un)+"\" --uninstall");}
+ k.SetValue("DisplayName",title);k.SetValue("DisplayVersion","0.1.2");k.SetValue("DisplayIcon",Path.Combine(dest,exe));k.SetValue("UninstallString","\""+Path.Combine(dest,un)+"\" --uninstall");}
  shortcuts(false);
  }finally{File.Delete(tmp);}
  }

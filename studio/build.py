@@ -12,7 +12,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 APP_FILES = (
     "art.py channel-logo.jpg engine.py index.html local_metadata.py media.py metadata.json "
-    "protected_login.py publish.py recycle_export.py server.py shorts.py Studio.ico style.css ui.js"
+    "privacy.html protected_login.py publish.py recycle_export.py server.py shorts.py Studio.ico style.css ui.js"
 ).split()
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 

@@ -1,4 +1,4 @@
-Squid Studio 0.1.1 | Windows x64 | personal preview
+Squid Studio 0.1.2 | Windows x64 | personal preview
 
 Extract the entire portable ZIP to a short local path before launching
 SquidStudio.exe. Or run Setup and launch it from the Start menu.
@@ -11,6 +11,10 @@ shows Data\Shorts. Squid Studio reuses your GamingShorts Studio profile.
 The classic Python GUI keeps its own separate upload history.
 
 First launch
+Review Privacy & terms before using Studio. Decline to exit. Acceptance
+is local to your Windows profile. A changed policy needs a new decision.
+A saved account resumes only after acceptance. You can revoke access
+before accepting or from the YouTube card later.
 Sign in with Google to connect a YouTube channel, or continue without
 signing in to edit locally. Choose your channel in Google. Studio detects the channel automatically. Decide
 whether to remember your account before continuing to Google.
@@ -61,18 +65,21 @@ Remembered accounts use Windows DPAPI in the current Windows profile.
 Studio checks the saved channel and refreshes analytics when you launch
 the app. Reopening Studio from the tray also refreshes the current channel.
 Refresh channel stats is still available for a manual update or retry.
-Automatic uploads and monitoring always start off. Disconnect & forget
-removes the saved sign-in on this PC. Use Google Account permissions to
-revoke access separately. Google may require fresh consent. No client
+Automatic uploads and monitoring always start off. Revoke access & clear YouTube data requests Google revocation and removes
+local access, channel data and video links. If Google does not confirm,
+finish in Google permissions. This can affect other clients in the same
+Google project. YouTube videos and local recordings stay in place. Google may require fresh consent. No client
 file is supplied. Keep secrets outside the program folder. Review & upload
 accepts a title, description, privacy and optional local date/time.
 Scheduled sends require Studio running, valid access and an open slot.
 Disabling auto uploads does not cancel separately approved schedules.
 Cancel those under Scheduler. Exit cancels pending schedules and waiting
 work. Nothing can recall an upload already sent. Uncertain results require
-manual checking in YouTube Studio. Refresh channel stats counts current likes
-across all available uploads, including Shorts. Incomplete results are
-labeled Partial likes. Rankings cover the latest 50 uploads. Request counts are estimates, not Google quota units.
+manual checking in YouTube Studio. The dashboard displays YouTube channel statistics and individual likes
+for recent videos. Local receipts remain after YouTube links expire.
+Choose an audience before uploading. Use unattended uploads only for
+folders with a single known audience. Consent lasts one hour per run.
+Switch off automatic uploads to cancel pending automatic sends.
 
 This is a private test package. License notices under runtime and tools.
 FFmpeg full build from Gyan, GPLv3. See tools\README.txt and tools\LICENSE.

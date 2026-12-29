@@ -1,3 +1,4 @@
+import math
 import protected_login as vault
 from shorts import *
 import publish,media,recycle_export,local_metadata
@@ -22,8 +23,10 @@ CREATE TABLE IF NOT EXISTS library(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS counter(day TEXT PRIMARY KEY,n INTEGER);
 UPDATE clips SET state='Check YouTube' WHERE state='Uploading';
 UPDATE clips SET state='Interrupted' WHERE state='Working';
-UPDATE metadata SET whenAt=0;
+UPDATE metadata SET whenAt=0,channel=NULL;
 CREATE TABLE IF NOT EXISTS automatic(content TEXT PRIMARY KEY);
+PRAGMA secure_delete=ON;
+CREATE TABLE IF NOT EXISTS policy(version TEXT PRIMARY KEY,accepted INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS first_run(id INTEGER PRIMARY KEY CHECK(id=1));
 """)
 def complete_welcome():
@@ -34,7 +37,17 @@ state['welcome']=db.execute('SELECT id FROM first_run WHERE id=1').fetchone() is
 if state['welcome'] and state['saved']:
     complete_welcome()
 
+# This receipt is separate from settings so backups cannot grant consent.
+POLICY_VERSION=hashlib.sha256((APP/'privacy.html').read_bytes()).hexdigest()
+def accepted():
+    return db.execute("SELECT 1 FROM policy WHERE version=?", (POLICY_VERSION,)).fetchone() is not None
+
 session=None
+credential=None
+started=False
+pending_file=None
+revoking=False
+state['revocationPending']=(ROOT/'check-google-access').exists()
 active=False
 busy=False
 quit_event=threading.Event()
@@ -79,22 +92,40 @@ def folderfiles(f):
         except OSError:pass
     return found
 watch={}
+review_ticket=None
 def stop():
-    state.update(watching=False,auto=False,monitor='')
+    global review_ticket
+    review_ticket=None
+    state.update(watching=False,auto=False,autoUntil=0,monitor='')
     watch.clear()
     for k in list(pending):
         if pending.get(k,('',))[0]:cancel(k)
-def start(auto=False):
+def upload_scope():
+    # Bind one consent to the verified channel and the exact saved folder rules.
+    if not session:raise ValueError('Verify the channel first')
+    rules=[f for f in cfg['folders'] if f.get('enabled') and f.get('auto') is True]
+    if not rules:raise ValueError('Choose an upload folder')
+    if cfg.get('approval') is False:
+        for f in rules:
+            if f.get('privacy') not in publish.PRIVACY or f.get('audience') not in ('Made for kids','Not made for kids'):
+                raise ValueError('Choose privacy and audience for every upload folder')
+    return hashlib.sha256(json.dumps([session[1],cfg],sort_keys=True).encode()).hexdigest()
+
+def start(auto=False,scope=None):
+    if auto and (not accepted() or not review_ticket or not scope or scope!=review_ticket[0]
+                 or review_ticket[1]!=upload_scope() or time.monotonic()>review_ticket[2]):
+        raise ValueError('Review the current channel and folder rules again')
     stop()
     if auto and not session:raise ValueError('Connect and verify a channel first')
     for f in cfg['folders']:
         if not f.get('enabled'):continue
         p=Path(f['path'])
-        if not p.is_dir() or p.parent==p or ROOT==p or ROOT in p.parents:raise ValueError('Choose an available recording folder')
+        if not p.is_dir() or p.resolve()!=p or p.parent==p or ROOT==p or ROOT in p.parents:raise ValueError('Choose an available recording folder')
         if any(p==q or p in q.parents or q in p.parents for q in watch):raise ValueError('Avoid overlapping watch folders')
         current=folderfiles(f)
         watch[p]=(copy.deepcopy(f),set() if f.get('existing') else set(current),{},set(current))
     if not watch:raise ValueError('Select a recording folder first')
+    state.update(autoUntil=time.time()+3600 if auto else 0)
     state.update(watching=True,auto=auto,monitor='Watching '+str(len(watch))+' folders',run=secrets.token_hex(8))
 def scan():
     for base,(f,seen,prev,old) in list(watch.items()):
@@ -104,7 +135,7 @@ def scan():
         for p,s in current.items():
             if s[0] and p not in seen and prev.get(p)==s and time.time()-s[1]/1e9>6:
                 register(p)
-                actions.put(('render',(p,None,f,state['run'] if state['auto'] and p not in old else '',s)))
+                actions.put(('render',(p,None,f,state['run'] if state['auto'] and f.get('auto') is True and p not in old else '',s)))
                 seen.add(p)
         prev.clear();prev.update(current)
 def options(f):
@@ -132,30 +163,37 @@ def render(p,span,f,run='',st=None):
     priv=f.get('privacy',cfg['privacy'])
     db.execute("INSERT OR REPLACE INTO metadata(k,title,body,privacy) VALUES(?,?,?,?)",(k,t,b,priv))
     note('Ready for review • '+p.name)
-    if run and run==state.get('run') and state['auto'] and not cfg['approval'] and f.get('auto',True):
+    if run and run==state.get('run') and state['auto'] and cfg.get('approval') is False and f.get('auto') is True and time.time()<state['autoUntil']:
         if stamp(p)!=st or not db.execute('INSERT OR IGNORE INTO automatic VALUES(?)',(fingerprint,)).rowcount:return
-        schedule(k,t,b,priv,max(time.time(),cfg.get('first',0)),run,f.get('clean',False))
+        schedule(k,t,b,priv,max(time.time(),cfg.get('first',0)),f['audience'],run,f.get('clean',False))
 pending={}
-def schedule(k,t,b,priv,when,run='',clean=True):
+def schedule(k,t,b,priv,when,audience,run='',clean=True):
+    if not accepted() or revoking:raise ValueError('Review privacy first')
+    if audience not in ('Made for kids','Not made for kids'):raise ValueError('Choose an audience')
+    if not isinstance(when,(int,float)) or not math.isfinite(when):raise ValueError('Invalid time')
+    if run and (not state['auto'] or run!=state.get('run') or when>=state['autoUntil']):
+        raise ValueError('Outside automatic upload window. Review this export manually.')
     if not session or row(k)['state']!='Ready' or k in pending:raise ValueError('Connect a verified channel and select a ready export')
     publish.validate_text(t,b,priv)
     db.execute("UPDATE metadata SET title=?,body=?,privacy=?,whenAt=?,channel=? WHERE k=?",(t,b,priv,when,session[1],k))
-    pending[k]=(run,clean)
+    pending[k]=(run,clean,audience=="Made for kids",secrets.token_hex(12))
 def cancel(k):
     pending.pop(k,None)
-    db.execute('UPDATE metadata SET whenAt=0 WHERE k=?',(k,))
+    db.execute('UPDATE metadata SET whenAt=0,channel=NULL WHERE k=?',(k,))
 def count(n):
     day=time.strftime('%Y-%m-%d')
     db.execute('INSERT INTO counter VALUES(?,?) ON CONFLICT(day) DO UPDATE SET n=n+excluded.n',(day,n))
     state['api']=db.execute('SELECT n FROM counter WHERE day=?',(day,)).fetchone()[0]
 def dispatch():
     global busy
-    if not session:return
+    if not accepted() or not session or revoking:return
     for r in sorted(rows(),key=lambda r:r['whenAt'] or 0):
         k=r['digest']
         if k not in pending:continue
-        run,clean=pending.get(k,('',False))
-        if session[1]!=r['channel'] or (run and (not state['auto'] or state['run']!=run or cfg['approval'])):
+        consent=pending.get(k)
+        if not consent:continue
+        run,clean,kids,_=consent
+        if session[1]!=r['channel'] or (run and (not state['auto'] or state['run']!=run or cfg['approval'] or time.time()>=state['autoUntil'])):
             cancel(k);continue
         if r['whenAt']>time.time():continue
         sent=[i['stamp'] for i in rows() if i['stamp']]
@@ -171,17 +209,22 @@ def dispatch():
                 count(1);publish.verify(*authorized[:2])
             except (OSError,TimeoutError):
                 state['retry']=time.time()+60;note('Offline • retrying verification in a minute');return
-            except Exception:
+            except Exception as exc:
+                if invalid_grant(exc):
+                    authorization_lost()
+                    return
                 cancel(k);raise ValueError('Verify channel or reconnect before retrying')
-            if k not in pending or session is not authorized or (run and not state['auto']):return
-            if k not in pending:return
-            cancel(k)
+            with locker:
+                if pending.get(k) is not consent or session is not authorized or revoking or not accepted():return
+                if run and (not state['auto'] or run!=state['run'] or time.time()>=state['autoUntil']):
+                    cancel(k);return
+                cancel(k)
             count(1)
             db.execute('UPDATE metadata SET stamp=? WHERE k=?',(time.time(),k))
-            result=publish.upload(ROOT,authorized,r,r['title'],r['body'],r['privacy'],report)
-            note('Uploaded • '+result)
+            result=publish.upload(ROOT,authorized,r,r['title'],r['body'],r['privacy'],report,made_for_kids=kids)
+            note('Upload confirmed on YouTube')
             if clean and cfg.get('cleanup') and result.endswith('• '+r['privacy']):
-                note(result+' • '+recycle_export.cleanup(ROOT,k))
+                note('Upload confirmed • '+recycle_export.cleanup(ROOT,k))
         finally:
             busy=False;report('Idle')
         break
@@ -237,8 +280,28 @@ def decide_channel(request,accept):
         review_accepted=accept is True
         review_event.set()
 
+def invalid_grant(exc):
+    # Network failures and channel mismatches must not erase a valid saved login.
+    from google.auth.exceptions import RefreshError
+    return isinstance(exc,RefreshError) and any(
+        (isinstance(arg,dict) and arg.get('error')=='invalid_grant') or
+        (isinstance(arg,str) and arg.split(':',1)[0]=='invalid_grant') for arg in exc.args)
+
+def authorization_lost():
+    global session,credential
+    with locker:
+        stop()
+        for k in list(pending):cancel(k)
+        session=credential=None
+        purge_links(True)
+        vault.forget(ROOT)
+        state.update(saved=False,refreshing=False)
+        note('Authorization expired or removed. Sign in again to reconnect.')
+
 def signin(op,args):
-    global session
+    global session,credential
+    if not accepted() or revoking:raise ValueError('Review privacy first')
+    credential=None
     stop()
     clear_photo()
     state.update(connecting=True,auto=False,watching=False)
@@ -261,6 +324,7 @@ def signin(op,args):
         if persist:
             vault.save(ROOT,verified[1],cred,publish.SCOPES)
         if state['welcome']:complete_welcome()
+        credential=cred
         session=verified
         state.update(channel=verified[2]+' • '+verified[1],saved=persist)
         note('Channel verified • '+('Remembered on this PC' if persist else 'Session only'))
@@ -268,6 +332,9 @@ def signin(op,args):
         session=None
         clear_photo()
         state.update(channel='',analytics={},saved=vault.location(ROOT).exists())
+        if op=='resume' and invalid_grant(exc):
+            authorization_lost()
+            return
         if op=='connect' and isinstance(exc,publish.ChannelDiscoveryError):
             note(str(exc))
             return
@@ -275,93 +342,52 @@ def signin(op,args):
     finally:state['connecting']=False
 
 def queue_login(op,args):
+    if state['revocationPending']:raise ValueError('Check Google permissions before connecting')
     with locker:
-        if session or state['connecting'] or busy or active or not actions.empty():
+        if not accepted() or revoking or session or state['connecting'] or busy or active or not actions.empty():
             raise ValueError('Finish the active task or disconnect first.')
         stop()
         state['connecting']=True
         actions.put((op,args))
 
 def channel_analytics(client,channel):
-    """Only return a total for a complete, verified snapshot of the uploads playlist."""
+    """Show YouTube fields directly. No cross-video sums, inferred counts or scores."""
     def request(call):
         count(1)
         return call.execute(num_retries=0)
-
-    report('Checking uploads')
+    report('Refreshing YouTube statistics')
     info=request(client.channels().list(part='statistics,contentDetails,snippet',id=channel,
         fields='items(id,statistics,contentDetails/relatedPlaylists/uploads,snippet/thumbnails)'))['items'][0]
     if info['id']!=channel:raise RuntimeError('Channel mismatch')
     if session and session[0] is client and session[1]==channel:
         state['avatar']=update_photo(channel,info.get('snippet',{}).get('thumbnails',{}))
     playlist=info['contentDetails']['relatedPlaylists']['uploads']
-
-    def scan(size):
-        token=None
-        tokens=set()
-        ids={}
-        total=None
-        while True:
-            result=request(client.playlistItems().list(part='contentDetails',playlistId=playlist,
-                maxResults=size,pageToken=token,
-                fields='nextPageToken,pageInfo/totalResults,items(contentDetails/videoId)'))
-            expected=int(result['pageInfo']['totalResults'])
-            if total is not None and expected!=total:
-                raise RuntimeError('Playlist changed during refresh')
-            total=expected
-            for item in result.get('items',[]):
-                vid=item.get('contentDetails',{}).get('videoId')
-                if vid:ids[vid]=None
-            report('Checking uploads',min(36,int(len(ids)*36/max(total,1))))
-            token=result.get('nextPageToken')
-            if not token:break
-            if token in tokens:raise RuntimeError('Playlist page repeated')
-            tokens.add(token)
-        return ids,total
-
-    ids,total=scan(50)
-    # Occasionally the first result of a new page repeats a previous video.
-    # Move the page boundaries and use a fresh complete listing when possible.
-    if len(ids)!=total:
-        alternate,expected=scan(49)
-        if total!=expected:raise RuntimeError('Playlist changed during refresh')
-        if len(alternate)==total:ids=alternate
-        else:ids.update(alternate)
-    if len(ids)>total:raise RuntimeError('Playlist changed during refresh')
-    keys=list(ids)
+    page=request(client.playlistItems().list(part='contentDetails',playlistId=playlist,
+                 maxResults=50,fields='items(contentDetails/videoId)'))
+    ids=list(dict.fromkeys(i['contentDetails']['videoId'] for i in page.get('items',[])))
+    items={}
+    if ids:
+        result=request(client.videos().list(id=','.join(ids),part='statistics,snippet',
+                       fields='items(id,snippet/title,statistics(viewCount,likeCount))'))
+        items={v['id']:v for v in result.get('items',[])}
     recent=[]
-    included=likes=0
-    for offset in range(0,len(keys),50):
-        batch=keys[offset:offset+50]
-        first=offset==0
-        # Older videos only need a like count, not titles or other metadata.
-        result=request(client.videos().list(id=','.join(batch),
-            part='statistics,snippet' if first else 'statistics',
-            fields='items(id,snippet/title,statistics(viewCount,likeCount))' if first else 'items(id,statistics/likeCount)'))
-        by_id={v['id']:v for v in result.get('items',[])}
-        for vid in batch:
-            if vid not in by_id:continue
-            video=by_id[vid]
-            stats=video.get('statistics',{})
-            value=stats.get('likeCount')
-            if value is not None:
-                likes+=int(value)
-                included+=1
-            if first:
-                recent.append(dict(id=vid,title=video.get('snippet',{}).get('title','Untitled'),
-                    views=int(stats.get('viewCount',0)),likes=value if value is not None else '—'))
-        report('Counting likes',36+int(64*(offset+len(batch))/len(keys)))
-    return dict(info['statistics'],videos=sorted(recent,key=lambda v:-v['views']),
-        likeSum=likes,likeCoverage=included,uploadCount=total,complete=included==total,
-        refreshed=time.time())
-
+    for vid in ids:
+        if vid not in items:continue
+        v=items[vid]
+        stats=v.get('statistics',{})
+        recent.append(dict(id=vid,title=v.get('snippet',{}).get('title','Untitled'),
+                           views=stats.get('viewCount'),likes=stats.get('likeCount')))
+    stats=info['statistics']
+    return dict(viewCount=stats.get('viewCount'),videoCount=stats.get('videoCount'),
+                subscriberCount=None if stats.get('hiddenSubscriberCount') else stats.get('subscriberCount'),
+                videos=recent,refreshed=time.time())
 
 
 def request_stats():
     # This work runs only on the authenticated API worker. Never start a watcher
     # or sign in interactively as a side effect of opening a window.
     with locker:
-        if session is None or state['connecting'] or state['refreshing']:
+        if not accepted() or revoking or session is None or state['connecting'] or state['refreshing']:
             return False
         state['refreshing']=True
         return True
@@ -373,8 +399,11 @@ def refresh_stats():
         result=channel_analytics(*current[:2])
         if session is current:
             state['analytics']=result
-            note('Channel refreshed' if result['complete'] else 'Some likes unavailable • retry refresh')
-    except Exception:
+            note('Channel refreshed')
+    except Exception as exc:
+        if session is current and invalid_grant(exc):
+            authorization_lost()
+            return
         if session is current:
             state['analytics']=dict(state['analytics'],failed=True,attempt=time.time())
             note('Refresh failed • check connection and retry')
@@ -385,11 +414,16 @@ def worker():
     global active,session,busy
     while not quit_event.wait(.4):
         try:
+            if revoking or not accepted():continue
             if state['refreshing']:
                 active=True
                 refresh_stats()
                 continue
-            if pending:dispatch()
+            with locker:
+                if pending and not revoking:busy=True
+            if busy:
+                try:dispatch()
+                finally:busy=False
             if actions.empty():continue
             if not state["connecting"] and gaming():
                 report('Waiting for game to close');quit_event.wait(4);continue
@@ -399,11 +433,25 @@ def worker():
             elif op in ('connect','resume'):
                 signin(op,args)
                 if session is not None:request_stats()
-        except Exception as e:note(str(e) if type(e)==ValueError else 'Task failed • check queue or connection')
+        except Exception as e:
+            if invalid_grant(e):authorization_lost()
+            else:note(str(e) if type(e)==ValueError else 'Task failed • check queue or connection')
         finally:
             if active:report('Idle');active=False
 def monitor():
+    next_purge=time.monotonic()+3600
     while not quit_event.wait(5):
+        if time.monotonic()>=next_purge and accepted():
+            with locker:
+                purge_links()
+                if state['analytics'].get('refreshed',time.time())<time.time()-29*86400:
+                    state['analytics']={}
+                    clear_photo()
+            next_purge=time.monotonic()+3600
+        if state['auto'] and time.time()>=state['autoUntil']:
+            with locker:
+                stop_auto()
+                note('Automatic upload window ended. Monitoring continues locally.')
         if state['watching']:
             try:
                 with locker:scan()
@@ -416,7 +464,7 @@ def updates():
         with urllib.request.urlopen('https://api.github.com/repos/kjsheyamsundar/gaming-shorts-gui/releases/latest',timeout=8) as res:
             tag=json.load(res)['tag_name']
             ver=tuple(map(int,re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)',tag).groups()))
-            state['updates']='New release '+tag if ver>(0,1,1) else 'Up to date'
+            state['updates']='New release '+tag if ver>(0,1,2) else 'Up to date'
     except Exception as e:state['updates']='No release yet' if getattr(e,'code',0)==404 else 'Check unavailable'
 def integrate(old,new):
     exe=APP.parent/'SquidStudio.exe'
@@ -435,7 +483,117 @@ def integrate(old,new):
                 for path in (sub,parent):
                     try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,path)
                     except OSError:pass
+def stop_auto():
+    global review_ticket
+    review_ticket=None
+    state.update(auto=False,autoUntil=0)
+    for key in list(pending):
+        if pending.get(key,('',))[0]:cancel(key)
+
+def purge_links(all_links=False):
+    # Only remove YouTube response identifiers. Keep local files and duplicate guards.
+    cutoff=time.time()-29*86400
+    condition="1" if all_links else "digest NOT IN (SELECT k FROM metadata WHERE stamp>?)"
+    db.execute("""UPDATE clips SET target=NULL, detail=CASE
+                  WHEN state='Uploaded' AND detail LIKE '%Recycle Bin%' THEN 'Link cleared | Recycle Bin'
+                  WHEN state='Uploaded' THEN 'Link cleared'
+                  ELSE 'Result unknown. Check YouTube before retrying.' END
+                  WHERE (state='Uploaded' OR state='Check YouTube') AND
+                  (target IS NOT NULL OR (state='Uploaded' AND detail NOT LIKE 'Link cleared%')) AND """
+               +condition,() if all_links else (cutoff,))
+    if all_links:
+        db.execute("UPDATE metadata SET channel=NULL,whenAt=0")
+        state.update(analytics={},channel='',channelReview=None,monitor='',message='Local YouTube data cleared')
+        clear_photo()
+
+def disconnect():
+    global session,credential,revoking
+    with locker:
+        if active or busy or revoking or state['connecting'] or not actions.empty():
+            raise ValueError('Finish the current task first')
+        revoking=True
+        stop()
+        for key in list(pending):cancel(key)
+        session=None
+        state.update(refreshing=False)
+        token_value=getattr(credential,'refresh_token',None) or getattr(credential,'token',None)
+        credential=None
+    marker=ROOT/'check-google-access'
+    try:
+        if not token_value and vault.location(ROOT).exists():
+            try:token_value=vault.read(ROOT,publish.SCOPES)['refresh_token']
+            except Exception:pass
+        confirmed=False
+        try:
+            if token_value:confirmed=publish.revoke(token_value)
+        except Exception:pass
+        state['revocationPending']=not confirmed
+        try:
+            if confirmed:marker.unlink(missing_ok=True)
+            else:marker.write_text('Check permissions in Google Account.',encoding='utf8')
+        finally:
+            try:purge_links(True)
+            finally:vault.forget(ROOT)
+        note('Google revocation confirmed. Local YouTube data cleared.' if confirmed else
+             'Local YouTube data cleared. Check Google permissions to finish revoking access.')
+        return dict(revoked=confirmed)
+    finally:
+        state['saved']=vault.location(ROOT).exists()
+        revoking=False
+
+def receive_file(path):
+    global pending_file
+    if not accepted():pending_file=path;return
+    state['open']=register(path)
+
+def initialize():
+    global started,pending_file
+    with locker:
+        if not accepted() or started:return
+        purge_links()
+        count(0)
+        if pending_file:
+            try:receive_file(pending_file)
+            except Exception:note('Choose an available recording')
+            pending_file=None
+        if state['saved'] and not state['revocationPending']:queue_login('resume',())
+        if cfg.get('updates'):pool.submit(updates)
+        started=True
+
 def api(q):
+    global review_ticket
+    op=q['op']
+    if op=='policy':
+        return dict(accepted=accepted(),version=POLICY_VERSION,remembered=state['saved'])
+    if op=='accept':
+        if q.get('version')!=POLICY_VERSION or q.get('agree') is not True:
+            raise ValueError('Read and accept the current policy first')
+        with locker:
+            db.execute("INSERT OR IGNORE INTO policy VALUES(?,?)",(POLICY_VERSION,int(time.time())))
+            initialize()
+        return True
+    if op=='exit' and not accepted():quit_event.set();return
+    if op=='disconnect':
+        if q.get('confirm') is not True:raise ValueError('Confirm revocation and deletion first')
+        return disconnect()
+    if not accepted():raise ValueError('Review the terms and privacy policy first')
+    if revoking and op!='status':raise ValueError('Wait for Google revocation to finish')
+    if op=='watchReview':
+        with locker:
+            review_ticket=(secrets.token_urlsafe(24),upload_scope(),time.monotonic()+300)
+            return dict(scope=review_ticket[0],channel=state['channel'],settings=copy.deepcopy(cfg),
+                        template=read(APP/'metadata.json'))
+    if op=='clearReminder':
+        (ROOT/'check-google-access').unlink(missing_ok=True)
+        state['revocationPending']=False
+        return
+    if op in ('watch','stopAuto','plan','cancel','edit','connect','resume','batch','save'):
+        with locker:
+            if revoking:raise ValueError('Revocation in progress')
+            return operation(q)
+    return operation(q)
+
+def operation(q):
     global cfg,session
     op=q['op']
     k=q.get('key')
@@ -492,7 +650,11 @@ def api(q):
     elif op=='watch':
         with locker:
             if k=='stop':stop()
-            else:start(k=='auto')
+            elif k=='auto':
+                if q.get('confirmed') is not True:raise ValueError('Review automatic uploads first')
+                start(True,q.get('scope'))
+            elif k=='local':start()
+            else:raise ValueError('Unknown watch action')
     elif op=='confirmChannel':
         decide_channel(k,q.get('accept'))
     elif op=='connect':
@@ -505,21 +667,13 @@ def api(q):
     elif op=='resume':
         if not state['saved']:raise ValueError('No saved connection')
         queue_login('resume',())
-    elif op=='disconnect':
-        if active or busy or state['connecting'] or not actions.empty():raise ValueError('Finish current task first')
-        stop()
-        for x in list(pending):cancel(x)
-        session=None
-        clear_photo()
-        state.update(channel='',analytics={},refreshing=False)
-        try:vault.forget(ROOT)
-        finally:state['saved']=vault.location(ROOT).exists()
-        note('Disconnected • no saved login on this PC')
     elif op=='stats':
         if not session:raise ValueError('Connect first')
         request_stats()
     elif op=='plan':
-        schedule(k,q['title'],q['body'],q['privacy'],q['when'])
+        if not session or q.get('channel')!=state['channel'] or q.get('confirmed') is not True:
+            raise ValueError('Review the upload and current channel again')
+        schedule(k,q['title'],q['body'],q['privacy'],q['when'],q.get('audience'))
     elif op=='edit':
         if k in pending or row(k)['state']!='Ready':raise ValueError('Cancel schedule before editing')
         publish.validate_text(q['title'],q['body'],q['privacy'])
@@ -533,13 +687,10 @@ def api(q):
     elif op=='recycle':note(recycle_export.cleanup(ROOT,k))
     elif op=='folder':os.startfile(OUT)
     elif op=='updates':pool.submit(updates)
-    elif op=='stopAuto':
-        state['auto']=False
-        for x in list(pending):
-            if pending.get(x,('',))[0]:cancel(x)
+    elif op=='stopAuto':stop_auto()
     elif op=='tray':print('HIDE',flush=True)
     elif op=='exit':
-        if active or busy or not actions.empty():raise ValueError('Wait for the current task before exiting')
+        if revoking or active or busy or not actions.empty():raise ValueError('Wait for the current task before exiting')
         quit_event.set()
     else:raise ValueError('Unknown action')
 import shutil

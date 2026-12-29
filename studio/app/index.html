@@ -50,7 +50,7 @@
    <form id="intro-setup" hidden>
     <h2>Connect your channel</h2>
     <p>Choose your account and channel in Google. Studio will detect your YouTube channel and ask you to confirm it here.</p>
-    <label>Remember on this PC<input id="intro-remember" type="checkbox" checked></label>
+    <label>Remember on this PC<input id="intro-remember" type="checkbox"></label>
     <small>Windows encrypts your saved sign-in. Turn this off for a single session.</small>
     <p>Studio uses your Google desktop client JSON, prompting if needed. Review account viewing and video upload access in Google.</p>
     <button type="submit" id="intro-authorize" class="primary">Continue to Google</button>
@@ -58,14 +58,14 @@
    </form>
    <div id="intro-wait" hidden role="status"><h2>Check your browser</h2><p>Choose your YouTube channel and review the permissions in Google. Return here to confirm the detected channel.</p></div>
    <p id="intro-feedback" role="alert" hidden></p>
-   <small class="welcome-foot">Automatic uploads are off by default.</small>
+   <button class="open-policy">Privacy &amp; terms</button><small class="welcome-foot">Automatic uploads are off by default.</small>
   </div>
  </div>
 </div>
 
 <aside><img src="channel-logo.jpg" alt="Sneaky Squid"><b>Squid Studio</b><small>@Sneaky_squid69</small><nav></nav></aside>
 <main><header><h1></h1><div id="buttons"></div></header><section></section></main>
-<footer><b id="activity"></b><progress max="100"></progress><span id="disk"></span><button id="tray">Minimize to tray</button><button id="quit">Exit</button></footer>
+<footer><b id="activity"></b><progress max="100"></progress><span id="disk"></span><button class="open-policy">Privacy &amp; terms</button><button id="tray">Minimize to tray</button><button id="quit">Exit</button></footer>
 <dialog><button id="close">×</button><article></article></dialog><output hidden></output><dialog id="channel-review" aria-labelledby="review-heading">
  <h2 id="review-heading">Is this your YouTube channel?</h2>
  <div class="card channel-identity" style="margin:18px 0;overflow-wrap:anywhere">
@@ -75,4 +75,15 @@
  <p id="review-detail"></p>
  <p style="margin:10px 0 18px">Automatic uploads stay off. If this is the wrong channel, cancel and choose another in Google.</p>
  <div class="row"><button id="confirm-channel" class="primary">Use this channel</button><button id="cancel-channel">Cancel</button></div>
+</dialog><dialog id="policy-box" aria-label="Privacy and terms">
+ <div class="policy-line"><strong>Squid Studio</strong><span>Privacy &amp; terms</span></div>
+ <div id="policy-text" tabindex="0"></div>
+ <div id="consent-fields"><label><input type="checkbox" id="policy-check">I agree to the privacy policy, Squid Studio terms and YouTube Terms of Service.</label></div>
+ <div class="row"><button hidden id="policy-revoke">Revoke saved access</button><button id="policy-close">Close</button><button id="policy-accept" class="primary" disabled>Accept and continue</button></div>
+</dialog>
+<dialog id="upload-box" aria-labelledby="confirm-title">
+ <h2 id="confirm-title">Confirm YouTube upload</h2>
+ <div id="upload-summary"></div><div id="upload-notice"></div>
+ <label><input type="checkbox" id="upload-confirmed">I approve these details and have the rights to upload this content.</label>
+ <div class="row"><button id="upload-no">Cancel</button><button class="primary" id="upload-yes" disabled>Upload</button></div>
 </dialog></body></html>

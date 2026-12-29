@@ -9,7 +9,7 @@ using System.IO.Pipes;
 using System.Text;
 [assembly: System.Reflection.AssemblyTitle("Squid Studio")]
 [assembly: System.Reflection.AssemblyProduct("Squid Studio")]
-[assembly: System.Reflection.AssemblyVersion("0.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("0.1.2.0")]
 class Studio:ApplicationContext{
  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int how);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);

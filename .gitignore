@@ -45,3 +45,6 @@
 !/studio/tests/refresh_tests.py
 !/studio/tests/auto_channel_test.py
 !/studio/tests/photo_test.py
+!/studio/app/privacy.html
+!/studio/tests/consent_test.py
+!/studio/COMPLIANCE.md
