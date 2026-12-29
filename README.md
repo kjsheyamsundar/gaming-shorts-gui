@@ -1,5 +1,9 @@
 # Gaming Shorts GUI
 
+**[GamingShorts Studio for Windows](studio/README.md)** is the standalone edition. Its [source, build scripts and tests](studio/) are separate from the classic Python GUI below. For the Windows launcher, tray and installer, start with the [Studio build instructions](studio/README.md#build-on-windows-x64).
+
+## Classic GUI
+
 A Windows desktop app for turning gameplay recordings into vertical 1080 × 1920 MP4s. The full frame sits over a blurred background. The app preserves the originals and includes Sneaky Squid branding. YouTube starts disconnected.
 
 ## Set up on Windows
